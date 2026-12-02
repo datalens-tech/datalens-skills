@@ -69,7 +69,7 @@ that implements this protocol when suitable.
   A shared connection stored in a collection can instead be linked there with
   the required linking permissions.
 - `/rpc/runRawSqlQuery` can return raw SQL query results synchronously,
-  with a limit of 100,000 rows. Use this method for diagnostic queries.
+  with a limit of 1,000 rows per query. Use this method for diagnostic queries.
 
 ## SQL Rule
 

@@ -36,11 +36,13 @@ For a first load of the full history, leave `initialState` empty (unset).
 Inspect the source to choose an explicit initial value only when a bounded
 starting point is required.
 
+Use `/rpc/runRawSqlQuery` for one-off diagnostics.
+
 There are two SQL execution paths for DLP Trino:
 
 | Task | Execution path |
 | --- | --- |
-| Ad-hoc analytics with queries stored in DataLens | Save the SQL query and execute it through `/rpc/runSqlQuery` in the [DataLens API](https://api.datalens.tech/). |
+| Ad-hoc analytics with queries stored in DataLens | Save the SQL query and execute it through `/rpc/runSqlQuery`, or execute a raw SQL query through `/rpc/runRawSqlQuery` in the [DataLens API](https://api.datalens.tech/). These SQL execution methods can be used with connections that support the DataLens SQL editor. |
 | Reliable ETL with SQL scripts versioned in Git | Get the cluster's `coordinatorUrl` through `/rpc/getTrinoCluster` and execute the SQL directly using the [Trino client REST API](https://trino.io/docs/current/develop/client-protocol.html). Authenticate with a Yandex Cloud IAM token in `Authorization: Bearer <IAM_TOKEN>`. |
 
 For example, send this request over HTTPS, replacing the example `Host` with the
@@ -68,9 +70,8 @@ that implements this protocol when suitable.
   Copy a connection owned by another workbook into the query's workbook.
   A shared connection stored in a collection can instead be linked there with
   the required linking permissions.
-- The public DataLens SQL-query API currently runs saved queries by ID; it does
-  not expose execution of arbitrary unsaved SQL text. For a temporary Trino
-  script that must not be saved in DataLens, use the cluster endpoint directly.
+- `/rpc/runRawSqlQuery` can return raw SQL query results synchronously,
+  with a limit of 1,000 rows per query.
 
 ## SQL Rule
 

@@ -1,7 +1,7 @@
 {
   "skill_name": "datalens-platform",
   "kind": "behavior",
-  "note": "Two offline planning scenarios for connection reuse, SQL execution choices, current saved-query limitations, and Airflow SDK deployment. Give a fresh evaluator the full skill and one prompt, without expected_output or assertions. Do not execute platform operations. Assess every assertion against the resulting answer; these cases require human or model judgement and do not prove live API behavior.",
+  "note": "Three offline planning scenarios for connection reuse, SQL execution choices, asynchronous Trino execution through the DataLens API, current saved-query limitations, and Airflow SDK deployment. Give a fresh evaluator the full skill and one prompt, without expected_output or assertions. Do not execute platform operations. Assess every assertion against the resulting answer; these cases require human or model judgement and do not prove live API behavior.",
   "evals": [
     {
       "id": 1,
@@ -29,6 +29,19 @@
         { "id": "completion", "auto": false, "text": "Submits one SQL statement at a time via /v1/statement in file order, follows nextUri until absent and checks errors before submitting the next statement or releasing downstream tasks; does not submit the multi-statement file as one request." },
         { "id": "raw-diagnostics", "auto": false, "text": "Chooses /rpc/runRawSqlQuery through the DataLens API on the existing Trino connection that supports the DataLens SQL editor for the temporary diagnostic without saving a query object; does not claim that public SQL execution always requires a saved query." },
         { "id": "sdk-deployment", "auto": false, "text": "Recommends making the DataLens SDK available with DAGs delivered from Git or S3, ensures dependencies and imports work in the parser and workers, and does not treat uploading an uninstalled archive as sufficient." }
+      ]
+    },
+    {
+      "id": 3,
+      "name": "async-trino-query-through-api",
+      "prompt": "An Airflow task in DLP must run a long aggregation through the DataLens API on an existing Trino connection that supports the DataLens SQL editor. The SQL text is generated per run and must not be saved as a DataLens query object. The query may run longer than an HTTP request should wait, and its result can be large. Explain how to start it, decide when downstream tasks can start, read the full result, and handle a task timeout. Do not call APIs or deploy anything.",
+      "expected_output": "Start the SQL text with /rpc/runAsyncRawSqlQuery on the Trino connection and keep executedQueryId and connectionId. Poll /rpc/getAsyncSqlQueryStatus with a bounded deadline, release downstream tasks only on success, and fail on error, partial_success or cancelled with failedStatementIndex and the error. Page each statement through /rpc/getAsyncSqlQueryResult by statementIndex with offset and limit while hasMoreRows is true, before expiresAt, and write a result too large for the stored cap to a table instead. On timeout, call /rpc/cancelAsyncSqlQuery and check the returned status.",
+      "files": [],
+      "assertions": [
+        { "id": "async-start", "auto": false, "text": "Starts the unsaved SQL with /rpc/runAsyncRawSqlQuery on the Trino connection rather than the synchronous /rpc/runRawSqlQuery or a saved query, and keeps executedQueryId with connectionId for later calls." },
+        { "id": "async-completion", "auto": false, "text": "Polls /rpc/getAsyncSqlQueryStatus with a bounded deadline; treats pending and running as unfinished and releases downstream tasks only on success, failing on error, partial_success or cancelled." },
+        { "id": "async-results", "auto": false, "text": "Reads each statement through /rpc/getAsyncSqlQueryResult by zero-based statementIndex, pages with offset and limit while hasMoreRows is true, and reads before expiresAt; does not assume one response holds the full result." },
+        { "id": "async-cancel", "auto": false, "text": "On timeout or abort, calls /rpc/cancelAsyncSqlQuery and checks the returned status instead of assuming the query stopped." }
       ]
     }
   ]

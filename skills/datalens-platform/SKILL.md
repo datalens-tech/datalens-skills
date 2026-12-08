@@ -2,7 +2,7 @@
 name: datalens-platform
 description: >-
   Use for storage and data-processing work in DataLens Platform (DLP):
-  REST Catalog, data transfers, saved SQL queries, Spark jobs, Airflow
+  REST Catalog, data transfers, SQL queries, Spark jobs, Airflow
   orchestration, CloudEnv storage, and DLP access troubleshooting.
   Applies when DLP is identified by the request or established context.
   For Python automation of these resources, also load datalens-sdk.
@@ -36,16 +36,22 @@ For a first load of the full history, leave `initialState` empty (unset).
 Inspect the source to choose an explicit initial value only when a bounded
 starting point is required.
 
-Use `/rpc/runRawSqlQuery` for one-off diagnostics.
-
-There are two SQL execution paths for DLP Trino:
+Run SQL through the [DataLens API](https://api.datalens.tech/) on connections
+that support the DataLens SQL editor, or directly on a DLP Trino cluster:
 
 | Task | Execution path |
 | --- | --- |
-| Ad-hoc analytics with queries stored in DataLens | Save the SQL query and execute it through `/rpc/runSqlQuery`, or execute a raw SQL query through `/rpc/runRawSqlQuery` in the [DataLens API](https://api.datalens.tech/). These SQL execution methods can be used with connections that support the DataLens SQL editor. |
+| One-off diagnostics without saving a query object | Run the SQL text on the connection through `/rpc/runRawSqlQuery`. It returns results synchronously. |
+| Ad-hoc analytics with queries stored in DataLens | Save the SQL query and run it by ID through `/rpc/runSqlQuery`. |
+| Long-running queries or large results on a Trino connection | Start the SQL text through `/rpc/runAsyncRawSqlQuery` or a saved query through `/rpc/runAsyncSqlQuery`, then follow **Asynchronous execution on Trino** below. |
 | Reliable ETL with SQL scripts versioned in Git | Get the cluster's `coordinatorUrl` through `/rpc/getTrinoCluster` and execute the SQL directly using the [Trino client REST API](https://trino.io/docs/current/develop/client-protocol.html). Authenticate with a Yandex Cloud IAM token in `Authorization: Bearer <IAM_TOKEN>`. |
 
-For example, send this request over HTTPS, replacing the example `Host` with the
+A query sent through the DataLens API may contain several statements; each one gets
+its own entry in the results, either rows or an error. Results are capped per statement:
+when `hasMoreRows` is true, the returned rows are incomplete. Check every statement's
+result, not only the overall status.
+
+For direct Trino execution, send this request over HTTPS, replacing the example `Host` with the
 host from the selected cluster's `coordinatorUrl` and `<IAM_TOKEN>` with a valid
 IAM token at runtime:
 
@@ -64,13 +70,31 @@ in script order. Follow `nextUri` until absent and check for errors before sendi
 the next statement or releasing dependent tasks. Prefer an existing Trino client
 that implements this protocol when suitable.
 
+### Asynchronous execution on Trino
+
+The asynchronous methods accept only Trino connections. Both start methods return
+`executedQueryId`; `/rpc/runAsyncSqlQuery` also returns the saved query's
+`connectionId`. Pass both IDs to the methods below.
+
+1. Poll `/rpc/getAsyncSqlQueryStatus` with a bounded deadline. `pending` and
+   `running` are unfinished and must not release dependent tasks. Treat only
+   `success` as complete; on `error`, `partial_success` or `cancelled`, fail
+   the task and report `failedStatementIndex` and `error`.
+   `readyStatementCount` shows how many statements already have results to read.
+2. Read each statement through `/rpc/getAsyncSqlQueryResult` by zero-based
+   `statementIndex`, paging with `offset` and `limit` while `hasMoreRows` is true.
+   Only a capped number of rows per statement is stored; to keep a full result,
+   write it to a table with SQL instead of reading it through the API.
+3. Read results before `expiresAt`, when the stored result expires.
+4. If the task is aborted or times out, call `/rpc/cancelAsyncSqlQuery` and check
+   the returned status; cancellation is a request, not a guarantee.
+
 ### Current limitations
 
 - A saved SQL query and its connection must be available in the same workbook.
   Copy a connection owned by another workbook into the query's workbook.
   A shared connection stored in a collection can instead be linked there with
   the required linking permissions.
-- `/rpc/runRawSqlQuery` can return raw SQL query results synchronously.
 
 ## SQL Rule
 
@@ -212,8 +236,10 @@ and no `SqlQueryStatementError` in `results` before allowing dependent tasks to 
 Propagate failed or partially successful runs as Airflow task failures, including
 the run ID and relevant statement error codes. For `pending`, fail with an explicit
 unfinished-execution message; do not report success or call `run()` again to poll.
-The current SDK exposes no saved-query run-polling method. Verify remote execution
-before retrying a request whose outcome is unknown.
+The current SDK exposes no saved-query run-polling method; for a long-running saved
+query, use `/rpc/runAsyncSqlQuery` through the DataLens API as described in
+**Asynchronous execution on Trino**. Verify remote execution before retrying
+a request whose outcome is unknown.
 
 ### Spark applications
 

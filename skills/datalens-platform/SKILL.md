@@ -70,8 +70,7 @@ that implements this protocol when suitable.
   Copy a connection owned by another workbook into the query's workbook.
   A shared connection stored in a collection can instead be linked there with
   the required linking permissions.
-- `/rpc/runRawSqlQuery` can return raw SQL query results synchronously,
-  with a limit of 1,000 rows per query.
+- `/rpc/runRawSqlQuery` can return raw SQL query results synchronously.
 
 ## SQL Rule
 

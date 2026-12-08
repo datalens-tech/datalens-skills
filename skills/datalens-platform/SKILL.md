@@ -44,12 +44,13 @@ that support the DataLens SQL editor, or directly on a DLP Trino cluster:
 | One-off diagnostics without saving a query object | Run the SQL text on the connection through `/rpc/runRawSqlQuery`. It returns results synchronously. |
 | Ad-hoc analytics with queries stored in DataLens | Save the SQL query and run it by ID through `/rpc/runSqlQuery`. |
 | Long-running queries or large results on a Trino connection | Start the SQL text through `/rpc/runAsyncRawSqlQuery` or a saved query through `/rpc/runAsyncSqlQuery`, then follow **Asynchronous execution on Trino** below. |
-| Reliable ETL with SQL scripts versioned in Git | Get the cluster's `coordinatorUrl` through `/rpc/getTrinoCluster` and execute the SQL directly using the [Trino client REST API](https://trino.io/docs/current/develop/client-protocol.html). Authenticate with a Yandex Cloud IAM token in `Authorization: Bearer <IAM_TOKEN>`. |
+| Reliable ETL with SQL scripts versioned in Git | Get the cluster's `coordinatorUrl` through `/rpc/getTrinoCluster` and execute the SQL directly using the [Trino client REST API](https://trino.io/docs/current/develop/client-protocol.html). Authenticate with a Yandex Cloud IAM token in `Authorization: Bearer <IAM_TOKEN>`. Alternatively, submit the whole script through `/rpc/runAsyncRawSqlQuery` on a Trino connection: its statements run in order and execution stops at the first failure. |
 
-A query sent through the DataLens API may contain several statements; each one gets
-its own entry in the results, either rows or an error. Results are capped per statement:
-when `hasMoreRows` is true, the returned rows are incomplete. Check every statement's
-result, not only the overall status.
+A query sent through the DataLens API may contain several statements. They run
+in order and execution stops at the first failed statement: statements before it
+return rows, the failed one returns an error, and later ones have no result.
+Rows are capped per statement: `hasMoreRows: true` means the source returned more
+rows than were kept. Check every statement's result, not only the overall status.
 
 For direct Trino execution, send this request over HTTPS, replacing the example `Host` with the
 host from the selected cluster's `coordinatorUrl` and `<IAM_TOKEN>` with a valid
@@ -78,15 +79,24 @@ The asynchronous methods accept only Trino connections. Both start methods retur
 
 1. Poll `/rpc/getAsyncSqlQueryStatus` with a bounded deadline. `pending` and
    `running` are unfinished and must not release dependent tasks. Treat only
-   `success` as complete; on `error`, `partial_success` or `cancelled`, fail
-   the task and report `failedStatementIndex` and `error`.
-   `readyStatementCount` shows how many statements already have results to read.
-2. Read each statement through `/rpc/getAsyncSqlQueryResult` by zero-based
-   `statementIndex`, paging with `offset` and `limit` while `hasMoreRows` is true.
-   Only a capped number of rows per statement is stored; to keep a full result,
-   write it to a table with SQL instead of reading it through the API.
-3. Read results before `expiresAt`, when the stored result expires.
-4. If the task is aborted or times out, call `/rpc/cancelAsyncSqlQuery` and check
+   `success` as complete; fail the task on `error`, `partial_success` or
+   `cancelled`.
+2. Read results only for statements below `readyStatementCount`; requesting a
+   later statement of a stopped run fails.
+3. To diagnose a failure, report `failedStatementIndex` and `error`. The status
+   `error` can be null for a SQL error: when `failedStatementIndex` is below
+   `readyStatementCount`, read that statement through
+   `/rpc/getAsyncSqlQueryResult` and report its error code and message. After
+   cancellation, both fields can be null.
+4. Read each statement through `/rpc/getAsyncSqlQueryResult` by zero-based
+   `statementIndex`. Start at `offset` 0 and advance it by the number of rows
+   returned; stop when a page returns fewer rows than `limit` or the next
+   `offset` would exceed the API maximum. Do not page by `hasMoreRows`: every page
+   repeats the statement's flag, which only reports whether the stored rows were
+   truncated. To keep a truncated result in full, write it to a table with SQL
+   instead of reading it through the API.
+5. Read results before `expiresAt`, when the stored result expires.
+6. If the task is aborted or times out, call `/rpc/cancelAsyncSqlQuery` and check
    the returned status; cancellation is a request, not a guarantee.
 
 ### Current limitations

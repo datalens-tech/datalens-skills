@@ -89,8 +89,8 @@ statement, check the target table for its effects.
    `running` are unfinished and must not release dependent tasks. Treat only
    `success` as complete; fail the task on `error`, `partial_success` or
    `cancelled`.
-2. Read results only for statements below `readyStatementCount`; requesting a
-   later statement of a stopped run fails.
+2. Read results only for statements below `readyStatementCount`; later
+   statements have no stored result.
 3. To diagnose a failure, report `failedStatementIndex` and `error`. The status
    `error` can be null for a SQL error: when `failedStatementIndex` is below
    `readyStatementCount`, read that statement through

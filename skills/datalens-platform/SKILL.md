@@ -44,7 +44,7 @@ that support the DataLens SQL editor, or directly on a DLP Trino cluster:
 | One-off diagnostics without saving a query object | Run the SQL text on the connection through `/rpc/runRawSqlQuery`. It returns results synchronously. |
 | Ad-hoc analytics with queries stored in DataLens | Save the SQL query and run it by ID through `/rpc/runSqlQuery`. |
 | Long-running queries on a Trino connection | Start the SQL text through `/rpc/runAsyncRawSqlQuery` or a saved query through `/rpc/runAsyncSqlQuery`, then follow **Asynchronous execution on Trino** below. |
-| Reliable ETL with SQL scripts versioned in Git | Get the cluster's `coordinatorUrl` through `/rpc/getTrinoCluster` and execute the SQL directly using the [Trino client REST API](https://trino.io/docs/current/develop/client-protocol.html). Authenticate with a Yandex Cloud IAM token in `Authorization: Bearer <IAM_TOKEN>`. Alternatively, submit the whole script through `/rpc/runAsyncRawSqlQuery` on a Trino connection: its statements run in order and execution stops at the first failure. |
+| Reliable ETL with SQL scripts versioned in Git | Get the cluster's `coordinatorUrl` through `/rpc/getTrinoCluster` and execute the SQL directly using the [Trino client REST API](https://trino.io/docs/current/develop/client-protocol.html). Authenticate with a Yandex Cloud IAM token in `Authorization: Bearer <IAM_TOKEN>`. Alternatively, submit the whole script through `/rpc/runAsyncRawSqlQuery` on a Trino connection: its statements run in order and execution stops at the first failure. All statements of the run share one server-side time limit, and exceeding it fails the run with `BATCH_TIMEOUT`; prefer direct execution for long scripts. |
 
 A query sent through the DataLens API may contain several statements. They run
 in order and execution stops at the first failed statement: statements before it
@@ -75,9 +75,13 @@ that implements this protocol when suitable.
 
 The asynchronous methods accept only Trino connections. Both start methods return
 `executedQueryId`; `/rpc/runAsyncSqlQuery` also returns the saved query's
-`connectionId`. Pass both IDs to the methods below. If the start call returns
-HTTP 429 `ASYNC_QUERY_LIMIT_EXCEEDED`, the tenant is at its concurrency limit.
-Retry the start call with backoff within the task deadline.
+`connectionId`. Pass both IDs to the methods below. Any asynchronous call can
+return HTTP 429 `ASYNC_QUERY_LIMIT_EXCEEDED`; retry that call with backoff within
+the task deadline. On a start call, it means the tenant is at its concurrency limit
+and no run was created. Any other start failure, such as `ASYNC_START_NOT_CONFIRMED`
+or a network timeout, returns no `executedQueryId`, yet the SQL may still run.
+Before resubmitting an `INSERT` or other non-idempotent statement, check the target
+table for its effects.
 
 1. Poll `/rpc/getAsyncSqlQueryStatus` with a bounded deadline. `pending` and
    `running` are unfinished and must not release dependent tasks. Treat only
@@ -89,21 +93,24 @@ Retry the start call with backoff within the task deadline.
    `error` can be null for a SQL error: when `failedStatementIndex` is below
    `readyStatementCount`, read that statement through
    `/rpc/getAsyncSqlQueryResult` and report its error code and message. After
-   cancellation, both fields can be null. With `RESULT_UNAVAILABLE` or
-   `BATCH_TIMEOUT`, SQL may already have executed. Check the target table for
-   the effects of an `INSERT` or other non-idempotent statement before resubmitting.
+   cancellation, both fields can be null. With `EXECUTION_OUTCOME_UNKNOWN`,
+   `RESULT_UNAVAILABLE` or `BATCH_TIMEOUT`, SQL may already have executed. Check
+   the target table for the effects of an `INSERT` or other non-idempotent
+   statement before resubmitting.
 4. Read each statement through `/rpc/getAsyncSqlQueryResult` by zero-based
    `statementIndex`. Start at `offset` 0 and advance it by the number of rows
-   returned; stop when a page returns fewer rows than `limit` or the next
-   `offset` would exceed the API maximum. Do not page by `hasMoreRows`: every page
-   repeats the statement's flag, which only reports whether the stored rows were
-   truncated. A separate size limit applies to the stored results of the whole
-   run. Exceeding it fails the run with `RESULT_SIZE_LIMIT`. When a large result
-   is expected, write it to a table with SQL and read back only a small result
-   through the API.
+   returned; stop when a page returns fewer rows than `limit`. Do not page by
+   `hasMoreRows`: every page repeats the statement's flag, which only reports
+   whether the stored rows were truncated. A separate size limit applies to the
+   stored results of the whole run. Exceeding it fails the run with
+   `RESULT_SIZE_LIMIT`. When a large result is expected, write it to a table with
+   SQL and read back only a small result through the API.
 5. Read results before `expiresAt`, when the stored result expires.
-6. If the task is aborted or times out, call `/rpc/cancelAsyncSqlQuery` and check
-   the returned status; cancellation is a request, not a guarantee.
+6. If the task is aborted or times out, call `/rpc/cancelAsyncSqlQuery`.
+   Cancellation is a request, not a guarantee: the call usually returns the
+   status from before cancellation, such as `running`. Keep polling
+   `/rpc/getAsyncSqlQueryStatus` until the status is final; the run can still end
+   in `success` or `error` instead of `cancelled`.
 
 ### Current limitations
 

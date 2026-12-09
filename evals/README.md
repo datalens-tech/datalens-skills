@@ -8,9 +8,10 @@ Two kinds live here, per skill.
 
 ## `datalens-platform/`
 
-`triggering.json` contains 32 English and Russian requests: 22 positive and 10
+`triggering.json` contains 33 English and Russian requests: 23 positive and 10
 negative cases. They cover the six components named in `datalens`'s DataLens
-Platform section, mixed BI/DLP work, prior conversation context (including CloudEnv
+Platform section, unsaved long-running Trino queries through the API, mixed BI/DLP
+work, prior conversation context (including CloudEnv
 without an explicit DLP name), BI-only requests mentioning Trino or Airflow, RLS,
 and standalone Trino/Spark/Airflow. The original 16 DLP cases are preserved.
 Eleven cases also specify `should_load_sdk`: five require platform and SDK together,

@@ -44,7 +44,7 @@ that support the DataLens SQL editor, or directly on a DLP Trino cluster:
 | One-off diagnostics without saving a query object | Run the SQL text on the connection through `/rpc/runRawSqlQuery`. It returns results synchronously. |
 | Ad-hoc analytics with queries stored in DataLens | Save the SQL query and run it by ID through `/rpc/runSqlQuery`. |
 | Long-running queries on a Trino connection | Start the SQL text through `/rpc/runAsyncRawSqlQuery` or a saved query through `/rpc/runAsyncSqlQuery`, then follow **Asynchronous execution on Trino** below. |
-| Reliable ETL with SQL scripts versioned in Git | Get the cluster's `coordinatorUrl` through `/rpc/getTrinoCluster` and execute the SQL directly using the [Trino client REST API](https://trino.io/docs/current/develop/client-protocol.html). Authenticate with a Yandex Cloud IAM token in `Authorization: Bearer <IAM_TOKEN>`. Alternatively, submit the whole script through `/rpc/runAsyncRawSqlQuery` on a Trino connection: its statements run in order and execution stops at the first failure. All statements of the run share one server-side time limit, and exceeding it fails the run with `BATCH_TIMEOUT`; prefer direct execution for long scripts. |
+| Reliable ETL with SQL scripts versioned in Git | Get the cluster's `coordinatorUrl` through `/rpc/getTrinoCluster` and execute the SQL directly using the [Trino client REST API](https://trino.io/docs/current/develop/client-protocol.html). Authenticate with a Yandex Cloud IAM token in `Authorization: Bearer <IAM_TOKEN>`. Alternatively, submit the whole script through `/rpc/runAsyncRawSqlQuery` on a Trino connection: its statements run in order and execution stops at the first failure. The asynchronous time limit covers the whole script, so prefer direct execution for long scripts. |
 
 A query sent through the DataLens API may contain several statements. They run
 in order and execution stops at the first failed statement: statements before it
@@ -75,13 +75,15 @@ that implements this protocol when suitable.
 
 The asynchronous methods accept only Trino connections. Both start methods return
 `executedQueryId`; `/rpc/runAsyncSqlQuery` also returns the saved query's
-`connectionId`. Pass both IDs to the methods below. Any asynchronous call can
-return HTTP 429 `ASYNC_QUERY_LIMIT_EXCEEDED`; retry that call with backoff within
-the task deadline. On a start call, it means the tenant is at its concurrency limit
-and no run was created. Any other start failure, such as `ASYNC_START_NOT_CONFIRMED`
-or a network timeout, returns no `executedQueryId`, yet the SQL may still run.
-Before resubmitting an `INSERT` or other non-idempotent statement, check the target
-table for its effects.
+`connectionId`. Pass both IDs to the methods below. All statements of a run share
+one server-side time limit; exceeding it fails the run with `BATCH_TIMEOUT`.
+
+Any asynchronous call can return HTTP 429 `ASYNC_QUERY_LIMIT_EXCEEDED`; retry that
+call with backoff within the task deadline. On a start call, it means the tenant is
+at its concurrency limit and no run was created. If the start call fails with
+`ASYNC_START_NOT_CONFIRMED` or a network timeout, no `executedQueryId` is returned,
+yet the SQL may still run. Before resubmitting an `INSERT` or other non-idempotent
+statement, check the target table for its effects.
 
 1. Poll `/rpc/getAsyncSqlQueryStatus` with a bounded deadline. `pending` and
    `running` are unfinished and must not release dependent tasks. Treat only

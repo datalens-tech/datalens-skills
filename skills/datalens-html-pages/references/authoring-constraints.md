@@ -62,7 +62,9 @@ const lang  = params.get('lang');  // 'ru' | 'en'
 `parent.postMessage` is the only channel to the host; the host dispatches on the message `code`.
 
 **Export a file** (download APIs are blocked). The host validates the source frame, enforces a MIME
-allowlist and size cap, sanitizes the filename, and creates the download:
+allowlist and a 20 MB cap, sanitizes the filename, and asks the user to confirm the download.
+Call it from a click or key handler: the host ignores an `EXPORT` that does not follow one, and
+accepts one every 10 seconds:
 
 ```js
 function exportFile(name, mime, data) {

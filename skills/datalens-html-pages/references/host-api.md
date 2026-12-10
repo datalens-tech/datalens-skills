@@ -64,10 +64,22 @@ parent.postMessage({ code: 'API_REQUEST', data: { method, args } }, '*', [port2]
 ```
 
 A request without a port gets no answer. The host answers only the frame it rendered, and it
-paces the page: 4 requests run at a time and up to 50 more wait in a queue; after a burst of 20
-the queue drains at about 2 requests a second. A request that finds the queue full is rejected
-with `TOO_MANY_REQUESTS`. `createState` has its own limit: 3 in a row, then one every 10
-seconds. So one request per widget is fine, one per table cell is not.
+paces the page:
+
+- **Data requests** (`getDatasetData`, `getChartData`, and the first `getState` for a link)
+  share one queue: 4 run at a time and up to 20 more wait. After a burst of 20 the queue drains
+  at 40 requests a minute. A request that finds the queue full is rejected with
+  `TOO_MANY_REQUESTS`. One request per widget is fine, one per table cell is not.
+- **While the DataLens tab is hidden**, queued requests wait and run when the tab is visible
+  again; requests already running finish. Nothing special comes back: each answer arrives later
+  on its own port, so the page keeps working without extra code. Do not poll in the background.
+- **`createState`** has its own limit: 3 in a row, then one every 3 seconds. It also needs a
+  click or key press in the page within the last few seconds, so call it from the handler of a
+  "Share" or "Save view" button. Called from a timer or on load it is rejected with
+  `USER_ACTIVATION_REQUIRED`.
+- **Arguments** may take up to 128 KB as JSON; larger ones are rejected with `INVALID_ARGS`.
+- **Every message** to the host, of any `code`, counts toward 20 a second and 300 a minute.
+  Messages over that are dropped without an answer, so the bundled client times out.
 
 **Use the bundled client** instead of writing this by hand: inline the contents of
 [../assets/dl-host-api.js](../assets/dl-host-api.js) into the page's `<script>`. It pairs each
@@ -85,8 +97,10 @@ const { rows } = await DataLens.getDatasetData({ datasetId, columns: [regionGuid
 | `METHOD_NOT_ALLOWED` | the method is not in the page's permissions, or the host API is off in this installation | say that live data is unavailable here; do not retry |
 | `ENTRY_NOT_ALLOWED` | the dataset or chart is not in the page's list of allowed objects | say which object is missing; do not retry |
 | `TOO_MANY_REQUESTS` | the host's queue is full, or `createState` is called too often | wait and retry; send fewer requests |
+| `USER_ACTIVATION_REQUIRED` | `createState` did not follow a click or key press in the page | call it from a button's click handler |
+| `INVALID_STATE` | the link's state was not saved by this page, or is malformed | ignore it and open the default view |
 | `INVALID_ARGS`, `VALIDATION_ERROR` | the arguments do not match the method's schema | fix the call |
-| `TIMEOUT` (client-side) | nothing answered: an older DataLens version, or a very slow query | offer a retry |
+| `TIMEOUT` (client-side) | nothing answered: an older DataLens version, a very slow query, or a message the host dropped for exceeding its rate | offer a retry |
 | `NOT_FRAMED` (client-side) | the file was opened outside DataLens | show a placeholder or sample data |
 | anything else | the DataLens API error, passed through with its own `code` and `message` | show `message` |
 
@@ -171,10 +185,14 @@ if (data) applyState(data);
 - Anyone with page access and the shared link can read the saved object. Store filter values,
   selected IDs, the active tab, or sort order. Fetch rows for the viewer opening the link so
   their source permissions and row-level security apply.
+- **Treat restored state as untrusted input.** Anyone who can open the page can save any object
+  as its state and send the link to someone else. Check every field's type and allowed values
+  before using it, and never insert it as HTML (see *Security notes* below).
 - The page cannot read the address bar and cannot pick a hash: `getState` returns the state of
   the link the viewer opened, and nothing else.
 - A state is immutable. Each `createState` makes a new one, so call it on an explicit action
-  ("Save view", "Share") or debounced after changes, not on every keystroke.
+  ("Save view", "Share"), not on every change. The host needs a click or key press just before
+  the call (see the pacing above), so a timer or start-up code cannot save state.
 - Restore once, at start-up, before the first data request, so the first query already uses the
   restored filters.
 
@@ -198,6 +216,15 @@ async function load() {
 
 ## Security notes for the author
 
+- **Treat all received data as untrusted, and never insert it as HTML.** Dataset rows, chart
+  data and restored state can contain text written by other people: a Tracker comment, a form
+  answer, a value in a shared table, or a state link built by anyone who can open the page. If
+  such text reaches `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `document.write` or an HTML
+  template string, it runs as code inside the page, with the page's access to the viewer's data.
+  Build elements with `createElement` and set text with `textContent` and attributes with
+  `setAttribute`, or escape every value first. For libraries that accept HTML (tooltips, table
+  cells, chart labels), pass escaped text or use their plain-text option. This applies to every
+  page, including generated ones: when unsure, use `textContent`.
 - The page acts with the viewer's access. Request only the data the page shows; do not pull
   whole tables "just in case".
 - The existing channels out of the sandbox are unchanged and now carry more weight: `OPEN_URL`

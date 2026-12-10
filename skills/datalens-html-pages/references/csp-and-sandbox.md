@@ -97,7 +97,8 @@ linter). The host verifies `event.source === iframe.contentWindow` and dispatche
 `code`.
 
 **Export a file** — downloads are blocked in the sandbox, so hand the bytes to the host, which
-applies a MIME allowlist and a size cap, sanitizes the filename, and generates the download:
+applies a MIME allowlist and a 20 MB cap, sanitizes the filename, and asks the user to confirm
+the download. Send it from a click handler; see [authoring-constraints.md](authoring-constraints.md):
 
 ```js
 parent.postMessage({ code: 'EXPORT', data: { name, mime, data } }, '*');
@@ -133,9 +134,12 @@ Without it a page holds only what its author put in the file. With it a page hol
 page from reaching the host's cookies or calling arbitrary endpoints; it does not by itself stop
 a page from moving data it legitimately received to somewhere else. The channels to keep in mind:
 
-- `OPEN_URL` opens an address the page chose. Hosts the installation trusts open at once;
-  others ask the user first, showing the URL.
-- `EXPORT` saves a file on the user's device.
+- `OPEN_URL` opens an address the page chose, right after a click or key press in the page.
+  Hosts the installation trusts open at once; others ask the user first, showing the URL.
+- `EXPORT` saves a file on the user's device after a click in the page and the user's
+  confirmation.
+- `createState` saves an object that anyone with the page and the link can read. The host adds
+  a random salt to every saved state, so a page cannot predict a link nobody gave out.
 - A frame can navigate itself (`location`, `<meta http-equiv="refresh">`), and nothing in the
   page's own CSP prevents that. For a page granted the host API the host therefore wraps the
   frame in a document whose `frame-src` allows only the page's own storage address: a

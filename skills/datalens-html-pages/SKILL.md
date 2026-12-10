@@ -103,8 +103,10 @@ When designing and generating HTML, try to create a page that supports available
 and also adaptive: some users will view them via mobile web version of the DataLens.
 
 **Exporting a file** — the download APIs are blocked; hand data to the host instead. The host
-verifies `event.source`, applies a MIME allowlist + size cap, sanitizes the filename, and creates
-the download:
+verifies `event.source`, applies a MIME allowlist and a 20 MB cap, sanitizes the filename, and
+asks the user to confirm the download. Post the message from a button's click handler: the host
+ignores an `EXPORT` that does not follow a click or key press in the page, and accepts one every
+10 seconds:
 
 ```js
 parent.postMessage({ code: 'EXPORT', data: { name: 'report.csv', mime: 'text/csv', data: csvString } }, '*');
@@ -112,7 +114,9 @@ parent.postMessage({ code: 'EXPORT', data: { name: 'report.csv', mime: 'text/csv
 
 **Opening links** — an ordinary `<a href>` does **not** navigate inside the sandbox (opaque
 origin; even `target="_blank"` only reaches `about:blank`). To open a URL, ask the host: intercept
-the click, `preventDefault()`, and post `OPEN_URL`. One delegated listener covers every link —
+the click, `preventDefault()`, and post `OPEN_URL`. Post it from the click itself: the host
+ignores an `OPEN_URL` that does not follow a click or key press in the page, and one sent while
+its confirmation dialog is open. One delegated listener covers every link —
 **gate it on being framed** so the file still works opened top-level or previewed locally.
 
 ```js
@@ -143,7 +147,7 @@ const saved = await DataLens.getState();                     // { hash, data } o
 ```
 
 Use it only when the user wants live or per-viewer data, interactivity that re-queries, or a
-shareable view; a snapshot report still inlines its data. Three things to get right:
+shareable view; a snapshot report still inlines its data. Four things to get right:
 
 - **It is off in production** and needs per-page permissions. Handle rejected calls
   (`METHOD_NOT_ALLOWED`, `TIMEOUT`, `NOT_FRAMED`) with a visible message instead of a blank page.
@@ -151,6 +155,11 @@ shareable view; a snapshot report still inlines its data. Three things to get ri
   `getState`/`createState`) and every dataset and chart the page reads, by ID and name. When you
   publish yourself, pass them as `allowedApiMethods` and `allowedEntryIds`.
 - **Look up field GUIDs before writing the page**; no host method lists a dataset's fields.
+- **Treat every value the page receives as untrusted text.** Rows, chart data and restored state
+  can hold text written by other people, and a state link can be built by anyone. Never pass
+  such values to `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `document.write` or an HTML
+  template string: set text with `textContent`, or escape it first. Check the shape of restored
+  state before applying it.
 
 Save filters and selections in shared state. When someone opens the link, restore those choices
 and query the data with that viewer's permissions.

@@ -11,12 +11,26 @@ const DataLens = (() => {
     }
     return new Promise((resolve, reject) => {
       const { port1, port2 } = new MessageChannel();
-      const timer = setTimeout(() => {
+      let timer;
+      const stop = () => {
+        clearTimeout(timer);
+        document.removeEventListener('visibilitychange', restart);
+      };
+      const expire = () => {
+        stop();
         port1.close();
         reject(fail('TIMEOUT', `${method} got no answer from DataLens`));
-      }, timeout);
-      port1.onmessage = ({ data }) => {
+      };
+      // DataLens holds requests while its tab is hidden, so the timeout runs only while the tab
+      // is visible and starts over when it becomes visible again.
+      function restart() {
         clearTimeout(timer);
+        if (!document.hidden) timer = setTimeout(expire, timeout);
+      }
+      document.addEventListener('visibilitychange', restart);
+      restart();
+      port1.onmessage = ({ data }) => {
+        stop();
         port1.close();
         if (data && data.error) {
           const { code, message, status } = data.error;

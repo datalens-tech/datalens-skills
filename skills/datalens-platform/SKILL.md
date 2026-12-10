@@ -20,6 +20,51 @@ DataLens Platform (DLP) is an extension of DataLens for data storage and process
 - Integration methods: https://yandex.cloud/ru/docs/datalens/concepts/ai-agents
 - Documentation: https://yandex.cloud/ru/docs/datalens/datalens-platform/
 
+## Native Airflow and REST Catalog APIs
+
+The DataLens API documentation includes separate references for native service
+APIs: [Airflow 3.1](https://api.datalens.tech/airflow/3.1/) and
+[Iceberg REST Catalog](https://api.datalens.tech/restcatalog/).
+Append `json/` to these documentation URLs to read their OpenAPI specifications.
+
+Resolve service URLs through the DataLens API in the selected environment and
+organization. Authenticate native requests with a Yandex Cloud IAM token in
+`Authorization: Bearer <IAM_TOKEN>`. Use the returned service URLs as request
+destinations; the documentation URLs describe the API.
+
+### Airflow
+
+Call `/rpc/getAirflowCluster` with the cluster's DataLens entry ID. Use the returned
+`webserverUrl` as the base URL and check `config.airflowVersion` against the API
+reference. For Airflow 3.1, list DAGs with:
+
+```http
+GET <webserverUrl>/api/v2/dags?limit=100&offset=0
+Authorization: Bearer <IAM_TOKEN>
+Accept: application/json
+```
+
+Read `dags` and `total_entries`; increase `offset` to retrieve subsequent pages.
+
+### REST Catalog
+
+Use the native REST Catalog API when a task requires direct catalog access,
+for example, to export data using external tools.
+
+Call `/rpc/listCatalogs` and use the selected catalog's returned `url` as
+`<catalogUrl>`. Read `<catalogUrl>/v1/config` to resolve `<prefix>` from
+`overrides.prefix`, falling back to `defaults.prefix`. Preserve the base path
+already present in `catalogUrl`. List top-level namespaces with:
+
+```http
+GET <catalogUrl>/v1/<prefix>/namespaces
+Authorization: Bearer <IAM_TOKEN>
+Accept: application/json
+```
+
+If no prefix is configured, omit that path segment and its extra slash. Follow
+`next-page-token` using `pageToken` when the service paginates the result.
+
 ## SQL connections and execution
 
 Before inspecting data or running a saved analysis, verify that
@@ -35,6 +80,11 @@ timestamp such as `create_dt` or a monotonically increasing `id` for append-only
 For a first load of the full history, leave `initialState` empty (unset).
 Inspect the source to choose an explicit initial value only when a bounded
 starting point is required.
+
+- **Asynchronous DLP SQL methods support Trino only.** They cannot be used with
+  connections to other databases.
+- **Synchronous DLP SQL methods have an 80-second execution time limit** for both
+  Trino and other databases. Use these methods for small queries.
 
 Use `/rpc/runRawSqlQuery` for one-off diagnostics.
 
@@ -75,8 +125,7 @@ that implements this protocol when suitable.
 ## SQL Rule
 
 Avoid unintended Cartesian products. When using `CROSS JOIN`, confirm that the
-Cartesian product is intended and that the expected row count is appropriate;
-a single-row aggregate is a valid case.
+Cartesian product is intended and that the expected row count is appropriate.
 
 Always use `TRUNCATE TABLE` when the user requests a complete cleanup of a table's
 rows. Preserve the table definition. Do not substitute an unconditional `DELETE FROM`
@@ -238,6 +287,10 @@ before retrying a request whose outcome is unknown.
    before retrying; a fresh submission may duplicate an already running workload.
 
 ### Airflow task boundaries and storage
+
+Maintain the DataLens Platform (DLP) SDK code required by the DAGs in their S3 location
+or Git repository. Update it when DAGs require new DLP SDK methods and verify that
+those methods and their dependencies are importable by the DAG parser and workers.
 
 Keep SDK clients and bound models inside the executing task. Return only small,
 serializable ID/status values through XCom, or use `do_xcom_push=False` when no

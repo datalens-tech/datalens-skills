@@ -350,9 +350,9 @@ def lint_bytes(raw):
     # The host API is experimental: per-page permissions, and off in production installations.
     if "API_REQUEST" in text:
         findings.append(Finding("note", "host-api", 0,
-                                "page calls the DataLens host API — upload it with the methods it "
-                                "uses in allowedApiMethods, and handle rejected calls where the "
-                                "API is off (see references/host-api.md)"))
+                                "page calls the DataLens host API — upload it with the datasets "
+                                "and charts it reads in allowedEntryIds, and handle rejected calls "
+                                "where the API is off (see references/host-api.md)"))
     return findings
 
 

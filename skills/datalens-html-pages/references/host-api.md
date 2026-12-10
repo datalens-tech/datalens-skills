@@ -27,31 +27,34 @@ Consequences worth designing around:
 
 ## Permissions
 
-Each page carries two lists, set when the file is uploaded or changed later without a new file:
-the methods it may call, and the datasets and charts it may read. A method that is not on the
-first list is rejected with `METHOD_NOT_ALLOWED`; a dataset or chart that is not on the second
-with `ENTRY_NOT_ALLOWED`. Both lists are empty by default, so a page gets nothing until its
-uploader grants it.
+Where the installation enables the host API, every page can save and restore its state
+(`getState`, `createState`). Reading data takes one more step: the page carries a list of the
+datasets and charts it may read, set when its file is uploaded. A dataset or chart that is not on
+the list is rejected with `ENTRY_NOT_ALLOWED`. The list is empty by default.
 
-| Method | Allows |
-|--------|--------|
-| `getDatasetData` | querying the listed datasets, as far as the viewer can read them |
-| `getChartData` | reading the data of the listed saved charts, as far as the viewer can open them |
-| `getState`, `createState` | saving the page's own state and restoring it from a link |
+| Method | Works when |
+|--------|------------|
+| `getDatasetData` | the dataset is on the list; rows are limited to what the viewer can read |
+| `getChartData` | the chart is on the list; data is limited to what the viewer can open |
+| `getState`, `createState` | always, where the host API is on |
 
-- **In the UI:** the upload form has a checkbox per method group and a picker for datasets and
-  charts (search by name, or paste IDs); set both before choosing the file. The same form saves
-  the lists later without a new file.
-- **Through the API:** pass `allowedApiMethods` and `allowedEntryIds` to `createHtmlPage` /
-  `updateHtmlPage`, for example `"allowedApiMethods": ["getDatasetData", "getState",
-  "createState"], "allowedEntryIds": ["<datasetId>"]`. On update, omit a field to keep the
-  current list and pass `[]` to revoke everything; omit `content` to change only the lists. Up
-  to 50 entries. The entries are stored as links of the page, so they show up among its related
-  objects.
+**Who can grant data access.** The list lets the page's code read data as each viewer, which is
+the trust an Editor chart needs. So saving a page with a non-empty list requires access to Editor
+developer mode (on Yandex Team, membership in the Editor developer group), and view permission on
+every listed dataset and chart. Without developer mode the save fails with
+`HTML_PAGE_DEVELOPER_MODE_DENIED`. A page that only saves state needs neither.
 
-Ask for the methods and objects the page actually uses and nothing more. Give the user the
-exact list — method names and the ID and name of every dataset and chart — because a page
-uploaded without them looks broken rather than unauthorized.
+- **In the UI:** the upload form has a picker for datasets and charts (search by name, or paste
+  IDs). Set it before choosing the file: the list changes only together with an upload.
+- **Through the API:** pass `allowedEntryIds` to `createHtmlPage` / `updateHtmlPage`, for example
+  `"allowedEntryIds": ["<datasetId>"]`. On update, omit it to keep the current list and pass `[]`
+  to revoke everything; either way the update must include `content`. Up to 50 entries. Where the
+  host API is off, passing `allowedEntryIds` fails with a validation error. The entries are stored
+  as links of the page, so they show up among its related objects.
+
+Ask for the objects the page actually uses and nothing more. Give the user the exact list — the
+ID and name of every dataset and chart — and say that saving it needs Editor developer mode,
+because a page uploaded without its list looks broken rather than unauthorized.
 
 ## The message protocol
 
@@ -94,7 +97,7 @@ const { rows } = await DataLens.getDatasetData({ datasetId, columns: [regionGuid
 
 | `error.code` | Meaning | What the page should do |
 |--------------|---------|-------------------------|
-| `METHOD_NOT_ALLOWED` | the method is not in the page's permissions, or the host API is off in this installation | say that live data is unavailable here; do not retry |
+| `METHOD_NOT_ALLOWED` | the host API is off in this installation, or the method does not exist | say that live data is unavailable here; do not retry |
 | `ENTRY_NOT_ALLOWED` | the dataset or chart is not in the page's list of allowed objects | say which object is missing; do not retry |
 | `TOO_MANY_REQUESTS` | the host's queue is full, or `createState` is called too often | wait and retry; send fewer requests |
 | `USER_ACTIVATION_REQUIRED` | `createState` did not follow a click or key press in the page | call it from a button's click handler |

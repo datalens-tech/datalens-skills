@@ -134,8 +134,8 @@ if (window.parent !== window) {
 
 **Live data and state (experimental)** — a page can ask the host to query a dataset, read a
 saved chart's data, or save its state behind a shareable link. The host runs each call as the
-**viewer**, so the data respects their permissions, and only for the methods the page was
-granted at upload. Inline [assets/dl-host-api.js](assets/dl-host-api.js) and call it:
+**viewer**, so the data respects their permissions, and only for the datasets and charts the
+page was granted at upload. Inline [assets/dl-host-api.js](assets/dl-host-api.js) and call it:
 
 ```js
 const { schema, rows } = await DataLens.getDatasetData({
@@ -149,11 +149,11 @@ const saved = await DataLens.getState();                     // { hash, data } o
 Use it only when the user wants live or per-viewer data, interactivity that re-queries, or a
 shareable view; a snapshot report still inlines its data. Four things to get right:
 
-- **It is off in production** and needs per-page permissions. Handle rejected calls
+- **It is off in production**, and data access needs a per-page list. Handle rejected calls
   (`METHOD_NOT_ALLOWED`, `TIMEOUT`, `NOT_FRAMED`) with a visible message instead of a blank page.
-- **Tell the user what to allow** when uploading: the methods (`getDatasetData`, `getChartData`,
-  `getState`/`createState`) and every dataset and chart the page reads, by ID and name. When you
-  publish yourself, pass them as `allowedApiMethods` and `allowedEntryIds`.
+- **Tell the user what to allow** when uploading: every dataset and chart the page reads, by ID
+  and name. Saving that list requires access to Editor developer mode. When you publish
+  yourself, pass the IDs as `allowedEntryIds`.
 - **Look up field GUIDs before writing the page**; no host method lists a dataset's fields.
 - **Treat every value the page receives as untrusted text.** Rows, chart data and restored state
   can hold text written by other people, and a state link can be built by anyone. Never pass
@@ -236,8 +236,9 @@ asked to download, and never navigate the frame elsewhere (the host blocks that 
 |---------|-------|-----|
 | Library never loads / CSP error in console | script/style host off the allowlist | serve it from jsdelivr / cdnjs / tailwind / yastatic |
 | Data never appears | code calls `fetch`/XHR | inline the dataset into the page at generation time, or request it through the host API |
-| Host API call rejected with `METHOD_NOT_ALLOWED` | the page was uploaded without that method, or the installation has the host API off (production) | re-upload with the method allowed; show a fallback where it is off |
-| Host API call rejected with `ENTRY_NOT_ALLOWED` | the dataset or chart is not in the page's list of allowed objects | add it to the list (the upload form saves the list without a new file) |
+| Host API call rejected with `METHOD_NOT_ALLOWED` | the installation has the host API off (production) | show a fallback where it is off |
+| Host API call rejected with `ENTRY_NOT_ALLOWED` | the dataset or chart is not in the page's list of allowed objects | upload the file again with the object added to the list |
+| Saving fails with `HTML_PAGE_DEVELOPER_MODE_DENIED` | only people with Editor developer mode can give a page access to data | ask someone with that access to upload it, or remove the datasets and charts from the list |
 | Host API call never resolves | the request carried no `MessagePort`, or the page was opened outside DataLens | use `assets/dl-host-api.js`, which times out and rejects |
 | Shared link opens the default view | state saved but never restored | call `getState()` at start-up and apply `data` before the first query |
 | "localStorage is not available" / throws | storage API in sandbox | keep state in memory |

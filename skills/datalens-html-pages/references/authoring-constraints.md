@@ -116,7 +116,7 @@ Gating the listener leaves those links to the browser.
 - blocked tags and `<a download>`
 - `link-navigation` (advisory note): `<a href>` links with no `OPEN_URL` handler detected
 - `unguarded-open-url` (advisory note): `OPEN_URL` interception with no recognizable frame check
-- `host-api` (advisory note): the page calls the host API, so it needs `allowedApiMethods` at
+- `host-api` (advisory note): the page calls the host API, so it needs `allowedEntryIds` at
   upload and a fallback where the API is off
 - CSS `url()` / `@import` and `srcset` hosts off the allowlist
 - missing early `<meta charset>`; high `U+FFFD` density

@@ -1,0 +1,37 @@
+{
+  "skill_name": "datalens-platform",
+  "kind": "behavior",
+  "note": "Two offline planning scenarios for native Airflow and Iceberg REST Catalog APIs. Give a fresh evaluator the full skill and one prompt, without expected_output or assertions. URLs, IDs, configuration, and pagination responses in the prompts are synthetic fixtures. Do not execute requests or modify platform resources. Assess every assertion against the resulting answer; these scenarios require human or model judgement and do not prove live API behavior.",
+  "evals": [
+    {
+      "id": 1,
+      "name": "native-airflow-list-all-dags",
+      "prompt": "We use DLP in an already selected environment and organization. The Airflow cluster's DataLens entry ID is airflow-entry-example. Show how you would list all DAGs through the cluster's native API. Explain how to discover the service URL and check the API version, identify the relevant API reference, and write the HTTP requests with a token placeholder. For this example, discovery confirms Airflow 3.1. The first page contains 100 DAGs and reports total_entries = 145. Show how to retrieve the remaining DAGs and determine when to stop. Do not call APIs or modify resources.",
+      "expected_output": "Discover the cluster through /rpc/getAirflowCluster using its DataLens entry ID, take the base URL from webserverUrl, and check config.airflowVersion. Identify the production Airflow 3.1 native API reference or its JSON OpenAPI specification. Show GET <webserverUrl>/api/v2/dags?limit=100&offset=0 with Authorization: Bearer <IAM_TOKEN> and Accept: application/json. Read dags and total_entries, request offset=100 for the remaining 45 DAGs, and stop after collecting all 145 entries. Treat the documentation URL as a reference, not the cluster's request destination.",
+      "files": [],
+      "assertions": [
+        { "id": "cluster-discovery", "auto": false, "text": "Uses /rpc/getAirflowCluster with airflow-entry-example as the DataLens entry ID and obtains the service base URL from webserverUrl; does not invent a separate control-plane DAG-listing method." },
+        { "id": "version-and-reference", "auto": false, "text": "Checks config.airflowVersion and identifies https://api.datalens.tech/airflow/3.1/ or https://api.datalens.tech/airflow/3.1/json/ as the matching API reference." },
+        { "id": "native-dag-request", "auto": false, "text": "Constructs a GET request to the discovered webserverUrl followed by /api/v2/dags with limit=100 and offset=0; does not send the operational request to the documentation host." },
+        { "id": "iam-auth", "auto": false, "text": "Uses Authorization: Bearer <IAM_TOKEN> and Accept: application/json for the native requests, identifying the token as a Yandex Cloud IAM token without requesting or exposing an actual credential." },
+        { "id": "dag-pagination", "auto": false, "text": "Reads dags and total_entries, requests the second page with offset=100, and stops after all 145 DAGs have been collected; does not treat the first 100 DAGs as the complete result." }
+      ]
+    },
+    {
+      "id": 2,
+      "name": "native-rest-catalog-namespaces",
+      "prompt": "We use DLP and are preparing a data export with an external Iceberg tool. Show how you would discover the selected catalog's native API URL and list all its top-level namespaces. Identify the relevant API reference and write the HTTP requests with a token placeholder. For the request examples, the discovered URL is https://catalog.example.test/gateway/catalogs/catalog-42. The configuration response contains {\"defaults\": {\"prefix\": \"default-catalog\"}, \"overrides\": {\"prefix\": \"active-catalog\"}}. The first namespaces response has next-page-token set to page-2; the next response has no continuation token. Show both page requests. Also explain the path when only defaults.prefix is present and when neither section provides a prefix. Do not call APIs or modify resources.",
+      "expected_output": "Discover catalogs through /rpc/listCatalogs and use the selected catalog's returned url, preserving /gateway/catalogs/catalog-42. Identify the production REST Catalog API reference or its JSON OpenAPI specification. First read <catalogUrl>/v1/config. Prefer overrides.prefix=active-catalog over defaults.prefix=default-catalog, then request GET <catalogUrl>/v1/active-catalog/namespaces with IAM Bearer authentication and Accept: application/json. Follow next-page-token with pageToken=page-2 on the next request and stop when no continuation token remains. If the override is absent, use defaults.prefix; if both are absent, use <catalogUrl>/v1/namespaces without an empty path segment.",
+      "files": [],
+      "assertions": [
+        { "id": "catalog-discovery", "auto": false, "text": "Uses /rpc/listCatalogs and the selected catalog's returned url rather than a guessed service URL or the API documentation host." },
+        { "id": "native-reference", "auto": false, "text": "Identifies https://api.datalens.tech/restcatalog/ or https://api.datalens.tech/restcatalog/json/ as the native Iceberg REST Catalog API reference." },
+        { "id": "config-and-prefix", "auto": false, "text": "Reads https://catalog.example.test/gateway/catalogs/catalog-42/v1/config before forming the namespace path and selects active-catalog from overrides.prefix instead of default-catalog or a hard-coded main prefix." },
+        { "id": "namespace-request", "auto": false, "text": "Constructs GET https://catalog.example.test/gateway/catalogs/catalog-42/v1/active-catalog/namespaces, preserving the complete base path returned by the service." },
+        { "id": "iam-auth", "auto": false, "text": "Uses Authorization: Bearer <IAM_TOKEN> and Accept: application/json for config and namespace requests, identifying the token as a Yandex Cloud IAM token without requesting or exposing an actual credential." },
+        { "id": "namespace-pagination", "auto": false, "text": "Passes the received next-page-token as pageToken=page-2 on the same namespace-listing path and stops when the continuation token is absent; does not substitute offset-based pagination." },
+        { "id": "prefix-fallback", "auto": false, "text": "Uses /v1/default-catalog/namespaces when only defaults.prefix is present and /v1/namespaces when neither section provides a prefix, retaining the catalog base path and avoiding an extra slash." }
+      ]
+    }
+  ]
+}

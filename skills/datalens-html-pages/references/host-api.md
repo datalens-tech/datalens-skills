@@ -27,8 +27,8 @@ Consequences worth designing around:
 
 ## Permissions
 
-Where the installation enables the host API, every page can save and restore its state
-(`getState`, `createState`). Reading data takes one more step: the page carries a list of the
+Where the installation enables the host API and shows pages through its isolated renderer, every
+page can save and restore its state (`getState`, `createState`). Reading data takes one more step: the page carries a list of the
 datasets and charts it may read, set when its file is uploaded. A dataset or chart that is not on
 the list is rejected with `ENTRY_NOT_ALLOWED`. The list is empty by default.
 
@@ -78,8 +78,9 @@ paces the page:
   on its own port, so the page keeps working without extra code. Do not poll in the background.
 - **`createState`** has its own limit: 3 in a row, then one every 3 seconds. It also needs a
   click or key press in the page within the last few seconds, so call it from the handler of a
-  "Share" or "Save view" button. Called from a timer or on load it is rejected with
-  `USER_ACTIVATION_REQUIRED`.
+  "Share" or "Save view" button, before any other `await`. Called from a timer or on load it is
+  rejected with `USER_ACTIVATION_REQUIRED`. Some browsers, Safari among them, count a click as
+  recent for only about a second.
 - **Arguments** may take up to 128 KB as JSON; larger ones are rejected with `INVALID_ARGS`.
 - **Every message** to the host, of any `code`, counts toward 20 a second and 300 a minute.
   Messages over that are dropped without an answer, so the bundled client times out.
@@ -97,7 +98,7 @@ const { rows } = await DataLens.getDatasetData({ datasetId, columns: [regionGuid
 
 | `error.code` | Meaning | What the page should do |
 |--------------|---------|-------------------------|
-| `METHOD_NOT_ALLOWED` | the host API is off in this installation, or the method does not exist | say that live data is unavailable here; do not retry |
+| `METHOD_NOT_ALLOWED` | the host API is off in this installation, DataLens is showing the page without its isolated renderer, or the method does not exist | say that live data is unavailable here; do not retry |
 | `ENTRY_NOT_ALLOWED` | the dataset or chart is not in the page's list of allowed objects | say which object is missing; do not retry |
 | `TOO_MANY_REQUESTS` | the host's queue is full, or `createState` is called too often | wait and retry; send fewer requests |
 | `USER_ACTIVATION_REQUIRED` | `createState` did not follow a click or key press in the page | call it from a button's click handler |

@@ -106,7 +106,9 @@ and also adaptive: some users will view them via mobile web version of the DataL
 verifies `event.source`, applies a MIME allowlist and a 20 MB cap, sanitizes the filename, and
 asks the user to confirm the download. Post the message from a button's click handler: the host
 ignores an `EXPORT` that does not follow a click or key press in the page, and accepts one every
-10 seconds:
+10 seconds. The page gets no reply when an export is ignored, so build the file from data it
+already holds and post at once: some browsers, Safari among them, count a click as recent for
+only about a second. If the file needs a slow query, run it first and offer the download after:
 
 ```js
 parent.postMessage({ code: 'EXPORT', data: { name: 'report.csv', mime: 'text/csv', data: csvString } }, '*');
@@ -236,7 +238,7 @@ asked to download, and never navigate the frame elsewhere (the host blocks that 
 |---------|-------|-----|
 | Library never loads / CSP error in console | script/style host off the allowlist | serve it from jsdelivr / cdnjs / tailwind / yastatic |
 | Data never appears | code calls `fetch`/XHR | inline the dataset into the page at generation time, or request it through the host API |
-| Host API call rejected with `METHOD_NOT_ALLOWED` | the installation has the host API off (production) | show a fallback where it is off |
+| Host API call rejected with `METHOD_NOT_ALLOWED` | the installation has the host API off (production), or shows the page without its isolated renderer | show a fallback where it is off |
 | Host API call rejected with `ENTRY_NOT_ALLOWED` | the dataset or chart is not in the page's list of allowed objects | upload the file again with the object added to the list |
 | Saving fails with `HTML_PAGE_DEVELOPER_MODE_DENIED` | only people with Editor developer mode can give a page access to data | ask someone with that access to upload it, or remove the datasets and charts from the list |
 | Host API call never resolves | the request carried no `MessagePort`, or the page was opened outside DataLens | use `assets/dl-host-api.js`, which times out and rejects |

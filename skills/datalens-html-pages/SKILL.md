@@ -63,7 +63,9 @@ file export, opening links, and, where enabled, the experimental host API for li
 
 Load Google Fonts the standard way (`<link>` CSS from `fonts.googleapis.com`, font files from
 `fonts.gstatic.com`). Mirror off-allowlist libraries (unpkg, plot.ly, d3js.org, jQuery) through
-jsdelivr/cdnjs.
+jsdelivr/cdnjs. For pages that read linked datasets or charts, pin external JavaScript to an
+exact version and use a verified Subresource Integrity hash with `crossorigin="anonymous"`.
+That script runs with the page's access to the viewer's data.
 
 **Yandex Maps JS API 2.1** works out of the box: load it from `api-maps.yandex.ru` (with the
 user's API key when they have one) and render into a fixed-height container. Scripts, tiles and
@@ -149,6 +151,9 @@ shareable view; a snapshot report still inlines its data. Three things to get ri
   `getState`/`createState`) and every dataset and chart the page reads, by ID and name. When you
   publish yourself, pass them as `allowedApiMethods` and `allowedEntryIds`.
 - **Look up field GUIDs before writing the page**; no host method lists a dataset's fields.
+
+Save filters and selections in shared state. When someone opens the link, restore those choices
+and query the data with that viewer's permissions.
 
 Arguments, result shapes, errors and the raw message format are in
 [references/host-api.md](references/host-api.md) — read it before using any of these methods.

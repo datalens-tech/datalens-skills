@@ -166,8 +166,11 @@ const { hash, data } = await DataLens.getState(); // { hash: null, data: null } 
 if (data) applyState(data);
 ```
 
-- `data` must be a plain JSON object, at most 64 KB serialized. Store choices (filter values,
-  the active tab, a sort order), never query results.
+- Pass a plain JSON object with `JSON.stringify(data).length <= 1000`. The limit includes keys
+  and punctuation and uses JavaScript UTF-16 code units. Larger writes return `INVALID_ARGS`.
+- Anyone with page access and the shared link can read the saved object. Store filter values,
+  selected IDs, the active tab, or sort order. Fetch rows for the viewer opening the link so
+  their source permissions and row-level security apply.
 - The page cannot read the address bar and cannot pick a hash: `getState` returns the state of
   the link the viewer opened, and nothing else.
 - A state is immutable. Each `createState` makes a new one, so call it on an explicit action

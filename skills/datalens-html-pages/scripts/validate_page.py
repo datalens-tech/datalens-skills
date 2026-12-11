@@ -351,7 +351,7 @@ def lint_bytes(raw):
     if "API_REQUEST" in text:
         findings.append(Finding("note", "host-api", 0,
                                 "page calls the DataLens host API — upload it with the datasets "
-                                "and charts it reads in allowedEntryIds, and handle rejected calls "
+                                "it reads in allowedEntryIds, and handle rejected calls "
                                 "where the API is off (see references/host-api.md)"))
     return findings
 

@@ -2,7 +2,7 @@
 
 A page can ask the DataLens host page to run a small set of DataLens API methods for it. This is
 what turns a static report into a mini-app: filters that re-query a dataset, a table that pages
-through a chart's data, a view the user can share by link.
+through query results, a view the user can share by link.
 
 > **Experimental, and off in production.** The host API sits behind a feature flag and is not
 > enabled in production installations yet. Where it is off, or where the page was uploaded
@@ -17,8 +17,8 @@ gateway **as the user who is viewing the page**, and posts the result back.
 
 Consequences worth designing around:
 
-- **Data follows the viewer, not the author.** Dataset and chart permissions, including RLS, are
-  the viewer's. Two people opening the same page can see different rows, and a viewer without
+- **Data follows the viewer, not the author.** Dataset permissions, including RLS, are the
+  viewer's. Two people opening the same page can see different rows, and a viewer without
   access to the dataset gets an error where the author saw data. Render that error.
 - **Nothing is baked in.** The page holds entity ids and field GUIDs, not rows. Inline data only
   when the page must also work without the host API.
@@ -29,23 +29,22 @@ Consequences worth designing around:
 
 Where the installation enables the host API and shows pages through its isolated renderer, every
 page can save and restore its state (`getState`, `createState`). Reading data takes one more step: the page carries a list of the
-datasets and charts it may read, set when its file is uploaded. A dataset or chart that is not on
-the list is rejected with `ENTRY_NOT_ALLOWED`. The list is empty by default.
+datasets it may read, set when its file is uploaded. A dataset that is not on the list is
+rejected with `ENTRY_NOT_ALLOWED`. The list is empty by default.
 
 | Method | Works when |
 |--------|------------|
 | `getDatasetData` | the dataset is on the list; rows are limited to what the viewer can read |
-| `getChartData` | the chart is on the list; data is limited to what the viewer can open |
 | `getState`, `createState` | always, where the host API is on |
 
 **Who can grant data access.** The list lets the page's code read data as each viewer, which is
 the trust an Editor chart needs. So saving a page with a non-empty list requires access to Editor
 developer mode (on Yandex Team, membership in the Editor developer group), and view permission on
-every listed dataset and chart. Without developer mode the save fails with
+every listed dataset. Without developer mode the save fails with
 `HTML_PAGE_DEVELOPER_MODE_DENIED`. A page that only saves state needs neither.
 
-- **In the UI:** the upload form has a picker for datasets and charts (search by name, or paste
-  IDs). Set it before choosing the file: the list changes only together with an upload.
+- **In the UI:** the upload form has a picker for datasets (search by name, or paste IDs).
+  Set it before choosing the file: the list changes only together with an upload.
 - **Through the API:** pass `allowedEntryIds` to `createHtmlPage` / `updateHtmlPage`, for example
   `"allowedEntryIds": ["<datasetId>"]`. On update, omit it to keep the current list and pass `[]`
   to revoke everything; either way the update must include `content`. Up to 50 entries. Where the
@@ -53,7 +52,7 @@ every listed dataset and chart. Without developer mode the save fails with
   as links of the page, so they show up among its related objects.
 
 Ask for the objects the page actually uses and nothing more. Give the user the exact list — the
-ID and name of every dataset and chart — and say that saving it needs Editor developer mode,
+ID and name of every dataset — and say that saving it needs Editor developer mode,
 because a page uploaded without its list looks broken rather than unauthorized.
 
 ## The message protocol
@@ -69,7 +68,7 @@ parent.postMessage({ code: 'API_REQUEST', data: { method, args } }, '*', [port2]
 A request without a port gets no answer. The host answers only the frame it rendered, and it
 paces the page:
 
-- **Data requests** (`getDatasetData`, `getChartData`, and the first `getState` for a link)
+- **Data requests** (`getDatasetData` and the first `getState` for a link)
   share one queue: 4 run at a time and up to 20 more wait. After a burst of 20 the queue drains
   at 40 requests a minute. A request that finds the queue full is rejected with
   `TOO_MANY_REQUESTS`. One request per widget is fine, one per table cell is not.
@@ -99,7 +98,7 @@ const { rows } = await DataLens.getDatasetData({ datasetId, columns: [regionGuid
 | `error.code` | Meaning | What the page should do |
 |--------------|---------|-------------------------|
 | `METHOD_NOT_ALLOWED` | the host API is off in this installation, DataLens is showing the page without its isolated renderer, or the method does not exist | say that live data is unavailable here; do not retry |
-| `ENTRY_NOT_ALLOWED` | the dataset or chart is not in the page's list of allowed objects | say which object is missing; do not retry |
+| `ENTRY_NOT_ALLOWED` | the dataset is not in the page's list of allowed datasets | say which dataset is missing; do not retry |
 | `TOO_MANY_REQUESTS` | the host's queue is full, or `createState` is called too often | wait and retry; send fewer requests |
 | `USER_ACTIVATION_REQUIRED` | `createState` did not follow a click or key press in the page | call it from a button's click handler |
 | `INVALID_STATE` | the link's state was not saved by this page, or is malformed | ignore it and open the default view |
@@ -148,24 +147,7 @@ human-readable name. A field GUID is stable; its title is not.
 Selecting several dimensions with no measure returns their distinct combinations — that is how
 to fill a filter's option list. It is not a row count: the request cannot define its own
 aggregation, so a count or a sum needs a measure field that already exists in the dataset. When
-the dataset has none, ask the user to add one, or read a saved chart with `getChartData`.
-
-## `getChartData`
-
-Returns the data behind a saved chart, with the chart's own settings applied.
-
-```js
-const result = await DataLens.getChartData({ chartId: 'wxyz6789abcd0', params: { region: 'North' } });
-// { chartType: 'wizard' | 'ql' | 'editor', results: [{ schema: [{ name, … }], rows: [[…], …] }] }
-```
-
-- `params` is optional: chart parameters, each a string or an array of strings.
-- `results` holds one table per query or block; tables with different schemas come separately.
-- Column descriptions differ by chart type: Wizard gives `name`, `type` and sometimes `guid`;
-  QL gives `name` and a QL `type`, and may return numbers as strings; Editor gives `name` only.
-- Not every visualization is supported. A pivot table, for one, is rejected with the code
-  `UNSUPPORTED_CHART_DATA_VISUALIZATION`. Prefer `getDatasetData` when the page needs its own
-  grouping or filtering, and `getChartData` when it must show exactly what an existing chart shows.
+the dataset has none, ask the user to add one.
 
 ## State: `createState` and `getState`
 
@@ -220,8 +202,8 @@ async function load() {
 
 ## Security notes for the author
 
-- **Treat all received data as untrusted, and never insert it as HTML.** Dataset rows, chart
-  data and restored state can contain text written by other people: a Tracker comment, a form
+- **Treat all received data as untrusted, and never insert it as HTML.** Dataset rows and restored
+  state can contain text written by other people: a Tracker comment, a form
   answer, a value in a shared table, or a state link built by anyone who can open the page. If
   such text reaches `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `document.write` or an HTML
   template string, it runs as code inside the page, with the page's access to the viewer's data.

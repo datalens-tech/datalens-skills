@@ -9,7 +9,7 @@ description: >-
   Content-Security-Policy errors; fetch/XHR/localStorage failing; charts blank; a download or
   Export button doing nothing; an upload rejected as too large or the wrong encoding; or the
   page needing to match the user's DataLens theme (light/dark) and language (ru/en); embedding
-  a Yandex map; or loading live dataset or chart data and keeping a shareable state link. Also
+  a Yandex map; or loading live dataset data and keeping a shareable state link. Also
   covers which CDNs and hosts are allowed and making the page fully self-contained. Not for
   DataLens chart cells or HTML-markup table columns.
 license: Apache-2.0
@@ -63,7 +63,7 @@ file export, opening links, and, where enabled, the experimental host API for li
 
 Load Google Fonts the standard way (`<link>` CSS from `fonts.googleapis.com`, font files from
 `fonts.gstatic.com`). Mirror off-allowlist libraries (unpkg, plot.ly, d3js.org, jQuery) through
-jsdelivr/cdnjs. For pages that read linked datasets or charts, pin external JavaScript to an
+jsdelivr/cdnjs. For pages that read linked datasets, pin external JavaScript to an
 exact version and use a verified Subresource Integrity hash with `crossorigin="anonymous"`.
 That script runs with the page's access to the viewer's data.
 
@@ -134,10 +134,10 @@ if (window.parent !== window) {
 }
 ```
 
-**Live data and state (experimental)** — a page can ask the host to query a dataset, read a
-saved chart's data, or save its state behind a shareable link. The host runs each call as the
-**viewer**, so the data respects their permissions, and only for the datasets and charts the
-page was granted at upload. Inline [assets/dl-host-api.js](assets/dl-host-api.js) and call it:
+**Live data and state (experimental)** — a page can ask the host to query a dataset or save
+its state behind a shareable link. The host runs each call as the **viewer**, so the data
+respects their permissions, and only for the datasets the page was granted at upload.
+Inline [assets/dl-host-api.js](assets/dl-host-api.js) and call it:
 
 ```js
 const { schema, rows } = await DataLens.getDatasetData({
@@ -153,15 +153,15 @@ shareable view; a snapshot report still inlines its data. Four things to get rig
 
 - **It is off in production**, and data access needs a per-page list. Handle rejected calls
   (`METHOD_NOT_ALLOWED`, `TIMEOUT`, `NOT_FRAMED`) with a visible message instead of a blank page.
-- **Tell the user what to allow** when uploading: every dataset and chart the page reads, by ID
-  and name. Saving that list requires access to Editor developer mode. When you publish
-  yourself, pass the IDs as `allowedEntryIds`.
+- **Tell the user what to allow** when uploading: every dataset the page reads, by ID and
+  name. Saving that list requires access to Editor developer mode. When you publish yourself,
+  pass the IDs as `allowedEntryIds`.
 - **Look up field GUIDs before writing the page**; no host method lists a dataset's fields.
-- **Treat every value the page receives as untrusted text.** Rows, chart data and restored state
-  can hold text written by other people, and a state link can be built by anyone. Never pass
-  such values to `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `document.write` or an HTML
-  template string: set text with `textContent`, or escape it first. Check the shape of restored
-  state before applying it.
+- **Treat every value the page receives as untrusted text.** Rows and restored state can hold text
+  written by other people, and a state link can be built by anyone. Never pass such values to
+  `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `document.write` or an HTML template string:
+  set text with `textContent`, or escape it first. Check the shape of restored state before
+  applying it.
 
 Save filters and selections in shared state. When someone opens the link, restore those choices
 and query the data with that viewer's permissions.
@@ -239,8 +239,8 @@ asked to download, and never navigate the frame elsewhere (the host blocks that 
 | Library never loads / CSP error in console | script/style host off the allowlist | serve it from jsdelivr / cdnjs / tailwind / yastatic |
 | Data never appears | code calls `fetch`/XHR | inline the dataset into the page at generation time, or request it through the host API |
 | Host API call rejected with `METHOD_NOT_ALLOWED` | the installation has the host API off (production), or shows the page without its isolated renderer | show a fallback where it is off |
-| Host API call rejected with `ENTRY_NOT_ALLOWED` | the dataset or chart is not in the page's list of allowed objects | upload the file again with the object added to the list |
-| Saving fails with `HTML_PAGE_DEVELOPER_MODE_DENIED` | only people with Editor developer mode can give a page access to data | ask someone with that access to upload it, or remove the datasets and charts from the list |
+| Host API call rejected with `ENTRY_NOT_ALLOWED` | the dataset is not in the page's list of allowed datasets | upload the file again with the dataset added to the list |
+| Saving fails with `HTML_PAGE_DEVELOPER_MODE_DENIED` | only people with Editor developer mode can give a page access to data | ask someone with that access to upload it, or remove the datasets from the list |
 | Host API call never resolves | the request carried no `MessagePort`, or the page was opened outside DataLens | use `assets/dl-host-api.js`, which times out and rejects |
 | Shared link opens the default view | state saved but never restored | call `getState()` at start-up and apply `data` before the first query |
 | "localStorage is not available" / throws | storage API in sandbox | keep state in memory |

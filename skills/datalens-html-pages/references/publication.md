@@ -31,7 +31,7 @@ as the `content` string and exactly one location form the installation supports:
 | Workbook | `workbookId` and `name` (the leaf name) | `"workbookId": "<id>", "name": "sales-report"` |
 
 A page that reads data through the host API ([host-api.md](host-api.md)) also needs
-`allowedEntryIds`, the IDs of the datasets and charts it reads; without it every data request is
+`allowedEntryIds`, the IDs of the datasets it reads; without it every data request is
 rejected. Saving a non-empty list requires access to Editor developer mode and view permission
 on every listed object. On `updateHtmlPage`, omit the field to keep the current list; every
 update must include `content`. Where the host API is off, passing the field fails with a

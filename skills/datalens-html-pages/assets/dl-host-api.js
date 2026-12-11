@@ -46,7 +46,6 @@ const DataLens = (() => {
   return {
     call,
     getDatasetData: (args, options) => call('getDatasetData', args, options),
-    getChartData: (args, options) => call('getChartData', args, options),
     getState: (options) => call('getState', undefined, options),
     createState: (data, options) => call('createState', { data }, options),
   };

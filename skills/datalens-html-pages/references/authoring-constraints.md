@@ -63,8 +63,10 @@ const lang  = params.get('lang');  // 'ru' | 'en'
 
 **Export a file** (download APIs are blocked). The host validates the source frame, enforces a MIME
 allowlist and a 20 MB cap, sanitizes the filename, and asks the user to confirm the download.
+The cap counts the characters of `data`, so a base64 file (xlsx, png) can be about 15 MB at most.
 Call it from a click or key handler: the host ignores an `EXPORT` that does not follow one, and
-accepts one every 10 seconds:
+accepts one every 10 seconds. A refused export gets no answer, so check the size before sending
+and tell the user when a file is too large:
 
 ```js
 function exportFile(name, mime, data) {

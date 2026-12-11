@@ -113,14 +113,27 @@
     const sum = DATA.reduce((a, d) => a + d.value, 0);
     const peak = Math.max(...DATA.map((d) => d.value));
     const stats = [[T.total, sum], [T.peak, peak], [T.avg, Math.round(sum / DATA.length)]];
-    document.getElementById('stats').innerHTML = stats
-      .map(([k, v]) => `<div class="card"><div class="k">${k}</div><div class="v">${v}</div></div>`)
-      .join('');
-    document.getElementById('bars').innerHTML = DATA
-      .map((d) => `<div class="bar"><span>${d.label}</span>`
-        + `<span class="track"><span class="fill" style="width:${Math.round((d.value / peak) * 100)}%"></span></span>`
-        + `<span class="n">${d.value}</span></div>`)
-      .join('');
+    // Build elements and set text with textContent: data never goes through innerHTML.
+    const el = (tag, className, text) => {
+      const node = document.createElement(tag);
+      if (className) node.className = className;
+      if (text !== undefined) node.textContent = String(text);
+      return node;
+    };
+    document.getElementById('stats').replaceChildren(...stats.map(([k, v]) => {
+      const card = el('div', 'card');
+      card.append(el('div', 'k', k), el('div', 'v', v));
+      return card;
+    }));
+    document.getElementById('bars').replaceChildren(...DATA.map((d) => {
+      const fill = el('span', 'fill');
+      fill.style.width = Math.round((d.value / peak) * 100) + '%';
+      const track = el('span', 'track');
+      track.append(fill);
+      const bar = el('div', 'bar');
+      bar.append(el('span', '', d.label), track, el('span', 'n', d.value));
+      return bar;
+    }));
 
     // Downloads are blocked — hand the file to the host via the EXPORT message.
     document.getElementById('export').addEventListener('click', () => {

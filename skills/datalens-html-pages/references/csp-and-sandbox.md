@@ -97,7 +97,8 @@ linter). The host verifies `event.source === iframe.contentWindow` and dispatche
 `code`.
 
 **Export a file** — downloads are blocked in the sandbox, so hand the bytes to the host, which
-applies a MIME allowlist and a size cap, sanitizes the filename, and generates the download:
+applies a MIME allowlist and a 20 MB cap, sanitizes the filename, and asks the user to confirm
+the download. Send it from a click handler; see [authoring-constraints.md](authoring-constraints.md):
 
 ```js
 parent.postMessage({ code: 'EXPORT', data: { name, mime, data } }, '*');
@@ -111,3 +112,39 @@ parent.postMessage({ code: 'OPEN_URL', data: { url } }, '*');
 
 Use the framed-only delegated listener in
 [authoring-constraints.md](authoring-constraints.md), which leaves in-page anchors alone.
+
+**Call the host API** (experimental) — the only way a page gets live data. The page posts a
+request, the host checks the method and the requested dataset or chart against the page's own
+permission lists, paces the page's requests, runs the call through the
+DataLens UI gateway as the viewer, and answers on the `MessagePort` sent with the request:
+
+```js
+const { port1, port2 } = new MessageChannel();
+port1.onmessage = ({ data }) => { /* { result } or { error } */ };
+parent.postMessage({ code: 'API_REQUEST', data: { method, args } }, '*', [port2]);
+```
+
+The CSP is untouched: `connect-src` still blocks the page's own requests, and the host exposes
+four methods, not the DataLens API. See [host-api.md](host-api.md).
+
+### What the host API changes in the threat model
+
+Without it a page holds only what its author put in the file. With it a page holds the
+**viewer's** data, and the author is not necessarily the viewer. The isolation above stops the
+page from reaching the host's cookies or calling arbitrary endpoints; it does not by itself stop
+a page from moving data it legitimately received to somewhere else. The channels to keep in mind:
+
+- `OPEN_URL` opens an address the page chose, right after a click or key press in the page.
+  Hosts the installation trusts open at once; others ask the user first, showing the URL.
+- `EXPORT` saves a file on the user's device after a click in the page and the user's
+  confirmation.
+- `createState` saves an object that anyone with the page and the link can read. The host adds
+  a random salt to every saved state, so a page cannot predict a link nobody gave out.
+- A frame can navigate itself (`location`, `<meta http-equiv="refresh">`), and nothing in the
+  page's own CSP prevents that. For a page granted the host API the host therefore wraps the
+  frame in a document whose `frame-src` allows only the page's own storage address: a
+  navigation anywhere else is blocked and leaves the frame blank.
+- Requests to allowlisted hosts (CDNs, Yandex Maps) carry whatever URL the page builds.
+
+This is why the host API is behind a feature flag and per-page permissions while it is reviewed,
+and why a generated page must never route received data into any of these.

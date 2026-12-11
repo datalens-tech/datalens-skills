@@ -8,9 +8,9 @@ description: >-
   in DataLens misbehaves: images, fonts, scripts, or CDN libraries blocked or throwing
   Content-Security-Policy errors; fetch/XHR/localStorage failing; charts blank; a download or
   Export button doing nothing; an upload rejected as too large or the wrong encoding; or the
-  page needing to match the user's DataLens theme (light/dark) and language (ru/en); or
-  embedding a Yandex map. Also covers which CDNs and hosts are allowed and making the page
-  fully self-contained. Not for
+  page needing to match the user's DataLens theme (light/dark) and language (ru/en); embedding
+  a Yandex map; or loading live dataset data and keeping a shareable state link. Also
+  covers which CDNs and hosts are allowed and making the page fully self-contained. Not for
   DataLens chart cells or HTML-markup table columns.
 license: Apache-2.0
 metadata:
@@ -45,7 +45,8 @@ CDNs, and most browser APIs are blocked.
 
 The net effect: **make the page fully self-contained.** Inline your own CSS/JS (the CSP allows
 `'unsafe-inline'`/`'unsafe-eval'`), pull libraries only from allowlisted CDNs, and never rely on
-network, storage, or the parent page.
+network or storage. The parent page is reachable only through the `postMessage` protocol below:
+file export, opening links, and, where enabled, the experimental host API for live data.
 
 ## Authoring rules
 
@@ -62,7 +63,9 @@ network, storage, or the parent page.
 
 Load Google Fonts the standard way (`<link>` CSS from `fonts.googleapis.com`, font files from
 `fonts.gstatic.com`). Mirror off-allowlist libraries (unpkg, plot.ly, d3js.org, jQuery) through
-jsdelivr/cdnjs.
+jsdelivr/cdnjs. For pages that read linked datasets, pin external JavaScript to an
+exact version and use a verified Subresource Integrity hash with `crossorigin="anonymous"`.
+That script runs with the page's access to the viewer's data.
 
 **Yandex Maps JS API 2.1** works out of the box: load it from `api-maps.yandex.ru` (with the
 user's API key when they have one) and render into a fixed-height container. Scripts, tiles and
@@ -82,7 +85,7 @@ is inlined, not fetched.
   keep all state in memory.
 - **Network:** `fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource`, `sendBeacon` to anything
   except the Yandex Maps hosts — `connect-src` allows nothing else. **Inline your data into the
-  page** instead of fetching it.
+  page** instead of fetching it, or ask the host for it (see *Live data and state* below).
 - **Frames/objects/forms:** nested `<iframe>`, `<object>`, `<embed>`, `<form>` submission,
   `<base>`.
 - **Workers, popups, dialogs, downloads, camera/geolocation/fullscreen**, navigating the parent
@@ -100,8 +103,12 @@ When designing and generating HTML, try to create a page that supports available
 and also adaptive: some users will view them via mobile web version of the DataLens.
 
 **Exporting a file** — the download APIs are blocked; hand data to the host instead. The host
-verifies `event.source`, applies a MIME allowlist + size cap, sanitizes the filename, and creates
-the download:
+verifies `event.source`, applies a MIME allowlist and a 20 MB cap, sanitizes the filename, and
+asks the user to confirm the download. Post the message from a button's click handler: the host
+ignores an `EXPORT` that does not follow a click or key press in the page, and accepts one every
+10 seconds. The page gets no reply when an export is ignored, so build the file from data it
+already holds and post at once: some browsers, Safari among them, count a click as recent for
+only about a second. If the file needs a slow query, run it first and offer the download after:
 
 ```js
 parent.postMessage({ code: 'EXPORT', data: { name: 'report.csv', mime: 'text/csv', data: csvString } }, '*');
@@ -109,7 +116,9 @@ parent.postMessage({ code: 'EXPORT', data: { name: 'report.csv', mime: 'text/csv
 
 **Opening links** — an ordinary `<a href>` does **not** navigate inside the sandbox (opaque
 origin; even `target="_blank"` only reaches `about:blank`). To open a URL, ask the host: intercept
-the click, `preventDefault()`, and post `OPEN_URL`. One delegated listener covers every link —
+the click, `preventDefault()`, and post `OPEN_URL`. Post it from the click itself: the host
+ignores an `OPEN_URL` that does not follow a click or key press in the page, and one sent while
+its confirmation dialog is open. One delegated listener covers every link —
 **gate it on being framed** so the file still works opened top-level or previewed locally.
 
 ```js
@@ -124,6 +133,41 @@ if (window.parent !== window) {
   });
 }
 ```
+
+**Live data and state (experimental)** — a page can ask the host to query a dataset or save
+its state behind a shareable link. The host runs each call as the **viewer**, so the data
+respects their permissions, and only for the datasets the page was granted at upload.
+Inline [assets/dl-host-api.js](assets/dl-host-api.js) and call it:
+
+```js
+const { schema, rows } = await DataLens.getDatasetData({
+  datasetId, columns: [regionGuid, salesGuid], // field GUIDs, looked up at generation time
+  filters: [{ guid: yearGuid, operation: 'eq', values: [2025] }], limit: 1000,
+});
+const { hash } = await DataLens.createState({ year: 2025 }); // puts ?state=<hash> in the address bar
+const saved = await DataLens.getState();                     // { hash, data } of the opened link
+```
+
+Use it only when the user wants live or per-viewer data, interactivity that re-queries, or a
+shareable view; a snapshot report still inlines its data. Four things to get right:
+
+- **It is off in production**, and data access needs a per-page list. Handle rejected calls
+  (`METHOD_NOT_ALLOWED`, `TIMEOUT`, `NOT_FRAMED`) with a visible message instead of a blank page.
+- **Tell the user what to allow** when uploading: every dataset the page reads, by ID and
+  name. Saving that list requires access to Editor developer mode. When you publish yourself,
+  pass the IDs as `allowedEntryIds`.
+- **Look up field GUIDs before writing the page**; no host method lists a dataset's fields.
+- **Treat every value the page receives as untrusted text.** Rows and restored state can hold text
+  written by other people, and a state link can be built by anyone. Never pass such values to
+  `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `document.write` or an HTML template string:
+  set text with `textContent`, or escape it first. Check the shape of restored state before
+  applying it.
+
+Save filters and selections in shared state. When someone opens the link, restore those choices
+and query the data with that viewer's permissions.
+
+Arguments, result shapes, errors and the raw message format are in
+[references/host-api.md](references/host-api.md) — read it before using any of these methods.
 
 **Encoding & size** (enforced at upload):
 
@@ -181,16 +225,24 @@ Serving is server-side; know the shape so you author correctly:
 **Accepted risks to design around** (details in
 [references/csp-and-sandbox.md](references/csp-and-sandbox.md)): a URL opened top-level (within its
 TTL) loses the iframe sandbox but keeps the injected CSP; a page can self-navigate via
-`<meta http-equiv="refresh">`; allowlisted CDNs are not SRI-pinned. Because the frame is
-same-origin-isolated and network-less, **do not put viewer data, parameters, or live LLM output
-that must stay private into the page** — it is a report, not a trusted app surface.
+`<meta http-equiv="refresh">`; allowlisted CDNs are not SRI-pinned. The frame is isolated from
+the host's origin, but the page's author controls everything in it, so **do not put viewer data,
+parameters, or live LLM output that must stay private into the file** — it is a report, not a
+trusted app surface. A page granted the host API does receive the viewer's data at runtime:
+keep that data on the page. Do not copy it into `OPEN_URL` links, export only what the user
+asked to download, and never navigate the frame elsewhere (the host blocks that for such pages).
 
 ## Common pitfalls → fixes
 
 | Symptom | Cause | Fix |
 |---------|-------|-----|
 | Library never loads / CSP error in console | script/style host off the allowlist | serve it from jsdelivr / cdnjs / tailwind / yastatic |
-| Data never appears | code calls `fetch`/XHR | inline the dataset into the page at generation time |
+| Data never appears | code calls `fetch`/XHR | inline the dataset into the page at generation time, or request it through the host API |
+| Host API call rejected with `METHOD_NOT_ALLOWED` | the installation has the host API off (production), or shows the page without its isolated renderer | show a fallback where it is off |
+| Host API call rejected with `ENTRY_NOT_ALLOWED` | the dataset is not in the page's list of allowed datasets | upload the file again with the dataset added to the list |
+| Saving fails with `HTML_PAGE_DEVELOPER_MODE_DENIED` | only people with Editor developer mode can give a page access to data | ask someone with that access to upload it, or remove the datasets from the list |
+| Host API call never resolves | the request carried no `MessagePort`, or the page was opened outside DataLens | use `assets/dl-host-api.js`, which times out and rejects |
+| Shared link opens the default view | state saved but never restored | call `getState()` at start-up and apply `data` before the first query |
 | "localStorage is not available" / throws | storage API in sandbox | keep state in memory |
 | Fonts don't render | font host off-allowlist | Google Fonts (`fonts.googleapis.com` CSS + `fonts.gstatic.com` files) or jsdelivr/cdnjs |
 | Image is blank | `http://` or off-allowlist host | use `yastatic.net`, `data:`, or `blob:` |

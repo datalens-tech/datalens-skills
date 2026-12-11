@@ -30,6 +30,14 @@ as the `content` string and exactly one location form the installation supports:
 | Legacy folder | `key`: full path including the page's leaf name | `"key": "Users/alice/reports/sales-report"` |
 | Workbook | `workbookId` and `name` (the leaf name) | `"workbookId": "<id>", "name": "sales-report"` |
 
+A page that reads data through the host API ([host-api.md](host-api.md)) also needs
+`allowedEntryIds`, the IDs of the datasets it reads; without it every data request is
+rejected. Saving a non-empty list requires access to Editor developer mode and view permission
+on every listed object. On `updateHtmlPage`, omit the field to keep the current list; every
+update must include `content`. Where the host API is off, passing the field fails with a
+validation error. `getHtmlPage` with `includeLinks: true` returns the allowed entries in `links`
+— report a mismatch to the user.
+
 Never combine `key` with `workbookId`/`name`. After a timeout or an uncertain result, look for the
 page at the destination before retrying, and verify what you find as below.
 

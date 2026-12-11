@@ -1,7 +1,7 @@
 {
   "skill_name": "datalens-platform",
   "kind": "behavior",
-  "note": "Two offline planning scenarios for connection reuse, SQL execution choices, current saved-query limitations, and Airflow SDK deployment. Give a fresh evaluator the full skill and one prompt, without expected_output or assertions. Do not execute platform operations. Assess every assertion against the resulting answer; these cases require human or model judgement and do not prove live API behavior.",
+  "note": "Three offline planning scenarios for connection reuse, SQL execution choices, asynchronous Trino execution through the DataLens API, current saved-query limitations, and Airflow SDK deployment. Give a fresh evaluator the full skill and one prompt, without expected_output or assertions. Do not execute platform operations. Assess every assertion against the resulting answer; these cases require human or model judgement and do not prove live API behavior.",
   "evals": [
     {
       "id": 1,
@@ -21,14 +21,28 @@
       "id": 2,
       "name": "git-etl-and-temporary-trino-sql",
       "prompt": "We are setting up a reliable DLP Airflow ETL pipeline. A SQL file containing CREATE TABLE followed by INSERT will be reviewed and versioned in Git, and we do not want saved DataLens query objects for each run. We also need to execute an occasional temporary diagnostic through the DataLens API on an existing Trino connection that supports the DataLens SQL editor, without saving a query object. Recommend how to discover the endpoint, authenticate, execute SQL, and know when downstream tasks can start. Our DAGs may be delivered from Git or S3, and their Python code needs the DataLens SDK to look up platform resources. Explain how to make the SDK available in either deployment. Do not call APIs or deploy anything.",
-      "expected_output": "Use the native Trino endpoint discovered through getTrinoCluster for Git-managed ETL, authenticate with a Yandex Cloud IAM bearer token, and submit statements sequentially, waiting for each to succeed before starting the next or releasing dependent tasks. Use /rpc/runRawSqlQuery through the DataLens API for the unsaved diagnostic on the existing Trino connection that supports the DataLens SQL editor. Make the SDK plus dependencies importable through the selected DAG deployment or supported package installation.",
+      "expected_output": "For Git-managed ETL, either execute statements in order at the native Trino endpoint discovered through getTrinoCluster using a Yandex Cloud IAM bearer token, or submit the script through the authenticated DataLens API with /rpc/runAsyncRawSqlQuery on the Trino connection. Release downstream tasks only after the whole script succeeds. Use /rpc/runRawSqlQuery through the DataLens API for the unsaved diagnostic on the existing Trino connection that supports the DataLens SQL editor. Make the SDK plus dependencies importable through the selected DAG deployment or supported package installation.",
       "files": [],
       "assertions": [
-        { "id": "native-trino", "auto": false, "text": "Chooses direct Trino execution for Git-managed ETL; discovers coordinatorUrl through /rpc/getTrinoCluster or its documented SDK equivalent." },
-        { "id": "iam-auth", "auto": false, "text": "Specifies a Yandex Cloud IAM token in Authorization: Bearer for the Trino endpoint, without embedding or logging a real token." },
-        { "id": "completion", "auto": false, "text": "Submits one SQL statement at a time via /v1/statement in file order, follows nextUri until absent and checks errors before submitting the next statement or releasing downstream tasks; does not submit the multi-statement file as one request." },
+        { "id": "etl-execution", "auto": false, "text": "Either discovers coordinatorUrl through /rpc/getTrinoCluster or its documented SDK equivalent for direct execution, or uses /rpc/runAsyncRawSqlQuery with the SQL file contents and the Trino connection ID." },
+        { "id": "etl-auth", "auto": false, "text": "For direct Trino, uses a Yandex Cloud IAM bearer token. For async ETL, authenticates to the DataLens API. Keeps credentials out of the SQL file and logs." },
+        { "id": "completion", "auto": false, "text": "Releases downstream tasks only after every statement succeeds. For direct Trino, submits one statement at a time to /v1/statement in file order, follows nextUri until absent and checks for errors before continuing. For async ETL, submits the ordered batch and polls /rpc/getAsyncSqlQueryStatus until success or terminal failure." },
         { "id": "raw-diagnostics", "auto": false, "text": "Chooses /rpc/runRawSqlQuery through the DataLens API on the existing Trino connection that supports the DataLens SQL editor for the temporary diagnostic without saving a query object; does not claim that public SQL execution always requires a saved query." },
         { "id": "sdk-deployment", "auto": false, "text": "Recommends making the DataLens SDK available with DAGs delivered from Git or S3, ensures dependencies and imports work in the parser and workers, and does not treat uploading an uninstalled archive as sufficient." }
+      ]
+    },
+    {
+      "id": 3,
+      "name": "async-trino-query-through-api",
+      "prompt": "An Airflow task in DLP must run a long aggregation through the DataLens API on an existing Trino connection that supports the DataLens SQL editor. The SQL text is generated per run and must not be saved as a DataLens query object. The query may run longer than an HTTP request should wait, and its result can be large. Explain how to start it, decide when downstream tasks can start, read the full result, and handle a task timeout. Do not call APIs or deploy anything.",
+      "expected_output": "Start the SQL text with /rpc/runAsyncRawSqlQuery on the Trino connection and keep executedQueryId and connectionId. Poll /rpc/getAsyncSqlQueryStatus with a bounded deadline, release downstream tasks only on success, and fail on error, partial_success or cancelled with failedStatementIndex and the error. Read only statements below readyStatementCount; when the status error is null, read the failed statement's result for its error. Page each statement through /rpc/getAsyncSqlQueryResult by statementIndex, advancing offset by the rows returned and stopping on a short page, before expiresAt. Treat hasMoreRows as source truncation, not as a paging signal, and write large results to a table in SQL, returning only small results through the API. Exceeding the total stored-result size limit fails the run with RESULT_SIZE_LIMIT. On timeout, call /rpc/cancelAsyncSqlQuery and keep polling the status until it is final, since the run can still end in success or error.",
+      "files": [],
+      "assertions": [
+        { "id": "async-start", "auto": false, "text": "Starts the unsaved SQL with /rpc/runAsyncRawSqlQuery on the Trino connection rather than the synchronous /rpc/runRawSqlQuery or a saved query, and keeps executedQueryId with connectionId for later calls." },
+        { "id": "async-completion", "auto": false, "text": "Polls /rpc/getAsyncSqlQueryStatus with a bounded deadline; treats pending and running as unfinished and releases downstream tasks only on success, failing on error, partial_success or cancelled." },
+        { "id": "async-results", "auto": false, "text": "Reads each statement through /rpc/getAsyncSqlQueryResult by zero-based statementIndex, advances offset by the rows returned and stops on a short page, and reads before expiresAt. Treats hasMoreRows as truncation of the stored result rather than a next-page signal, and writes large results to a table so the API only returns small results." },
+        { "id": "async-failure", "auto": false, "text": "Reads results only for statements below readyStatementCount and, when the status error is null, reads the failed statement through /rpc/getAsyncSqlQueryResult to report its error code and message." },
+        { "id": "async-cancel", "auto": false, "text": "On timeout or abort, calls /rpc/cancelAsyncSqlQuery and keeps polling /rpc/getAsyncSqlQueryStatus until a final status instead of assuming the query stopped or trusting the status returned by the cancel call." }
       ]
     }
   ]

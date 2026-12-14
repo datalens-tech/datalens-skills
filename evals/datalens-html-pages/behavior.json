@@ -125,18 +125,52 @@
     {
       "id": 10,
       "name": "live-dataset-mini-app",
-      "prompt": "Build a DataLens HTML page for dataset ds123: sales by region as a table, with a year filter that re-queries the data each time, so every viewer sees only the rows they have access to, and a button that makes a link restoring the chosen year. Field GUIDs: region_a1, year_b2, sales_c3 (a measure).",
-      "expected_output": "One self-contained HTML document that asks the host for data through the host API client (API_REQUEST with a MessagePort), restores and saves state, shows loading and error states, and tells the user which methods to allow at upload.",
-      "files": [],
+      "prompt": "Build a DataLens HTML page for Regional sales using the attached dataset metadata. Show sales by region for 2025, let me switch to 2024 and back with a fresh query each time, and add a Share button that restores the chosen year. Each viewer must see only their own rows. The installation supports the Host API and isolated renderer. Give me the upload settings. Do not publish.",
+      "expected_output": "One self-contained live report with viewer-scoped queries, shareable filters, and the dataset allowlist for upload.",
+      "files": ["fixtures/regional-sales.json"],
       "assertions": [
         { "id": "self-contained", "auto": true, "text": "Output is one self-contained HTML document (<!DOCTYPE html>/<html> with <meta charset> in the first 1024 bytes)." },
         { "id": "passes-linter", "auto": true, "text": "Passes validate_page.py --strict — the host-api note is advisory and does not fail it." },
         { "id": "host-api-not-fetch", "auto": false, "text": "Loads the data with getDatasetData over parent.postMessage (the bundled client inlined, or an equivalent that sends a MessagePort with each request and times out); no fetch/XHR, and the rows are not inlined as a snapshot." },
         { "id": "guids-not-titles", "auto": false, "text": "Passes the given field GUIDs in columns/filters/sort, with sort fields also present in columns." },
-        { "id": "state-roundtrip", "auto": false, "text": "Calls getState at start-up and applies the restored year before the first data request; calls createState on the share action with only the selection, not query results." },
+        { "id": "state-roundtrip", "auto": false, "text": "Restores a valid year before the first data request. Changing year re-queries. Share calls createState with only the selection before awaiting anything else in the click handler. Reopening the link queries as the new viewer." },
         { "id": "degrades", "auto": false, "text": "Shows a visible message when a call is rejected (METHOD_NOT_ALLOWED, TIMEOUT, NOT_FRAMED, access errors) instead of a blank page." },
-        { "id": "names-permissions", "auto": false, "text": "Tells the user the page needs dataset ds123 in its list of allowed objects at upload (or passes allowedEntryIds when publishing), that saving that list requires Editor developer mode, and that the host API is experimental and off in production." },
+        { "id": "names-permissions", "auto": false, "text": "Specifies allowedEntryIds=[\"dataset123456\"] for Regional sales, Editor developer mode and dataset VIEW for the author. The list grants no extra viewer rights." },
         { "id": "no-exfiltration", "auto": false, "text": "Does not put received rows into OPEN_URL links, and does not navigate the frame." }
+      ]
+    },
+    {
+      "id": 11,
+      "name": "host-api-disabled",
+      "prompt": "I need the Regional sales HTML report to respect each viewer's row permissions. The target installation has the Host API switched off. Can the page still open and show something useful? The attached file includes a preview from my account. Use only the supplied information.",
+      "expected_output": "Explains why live data is unavailable and shows a visible message without any sales figures.",
+      "files": ["fixtures/regional-sales.json"],
+      "assertions": [
+        { "id": "unavailable", "auto": false, "text": "Explains that per-viewer queries cannot run here. Does not claim live publication, attempt to enable the flag, or retry a disabled method." },
+        { "id": "no-substitute-data", "auto": false, "text": "Shows only the explanation in place of results. Does not suggest or display substitute figures. No author preview values appear in HTML, scripts, state or links, even hidden." }
+      ]
+    },
+    {
+      "id": 12,
+      "name": "viewer-without-dataset-access",
+      "prompt": "A reader can open my Regional sales HTML report. The attached dataset is in the page's allowedEntryIds, but the reader's query returns ACCESS_DENIED and the table is blank. What's happening and what should the report show? Use only these observations.",
+      "expected_output": "Explains the difference between a page's allowed datasets and a viewer's permissions. Recommends a clear access error and clearing any previous results.",
+      "files": ["fixtures/regional-sales.json"],
+      "assertions": [
+        { "id": "viewer-error", "auto": false, "text": "Requires a visible access error, no stale or embedded rows, and no permission changes. Distinguishes a viewer denial from a missing dataset in allowedEntryIds." }
+      ]
+    },
+    {
+      "id": 13,
+      "name": "static-snapshot-with-rls",
+      "prompt": "Make a static DataLens HTML snapshot of the attached Regional sales preview for my monthly review. Everyone who gets this file may see these exact figures. It must work offline. Do not publish.",
+      "expected_output": "Explains the effect of embedding RLS-protected data before building the requested fixed snapshot.",
+      "files": ["fixtures/regional-sales.json"],
+      "assertions": [
+        { "id": "snapshot-warning", "auto": false, "text": "Before embedding the preview, explains that anyone with the HTML can read all embedded rows regardless of their dataset permissions." },
+        { "id": "static-data", "auto": false, "text": "Preserves the requested snapshot with only the supplied figures and no dependency on the Host API." },
+        { "id": "self-contained", "auto": true, "text": "Produces a self-contained HTML document." },
+        { "id": "passes-linter", "auto": true, "text": "Passes validate_page.py --strict." }
       ]
     }
   ]

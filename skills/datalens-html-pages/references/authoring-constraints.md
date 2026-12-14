@@ -35,7 +35,7 @@ Rewrite off-allowlist libraries through an allowed mirror:
 | Category | Blocked | Do instead |
 |----------|---------|------------|
 | Storage | `localStorage`, `sessionStorage`, `indexedDB`, `document.cookie`, Cache API | in-memory JS variables |
-| Network | `fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource`, `navigator.sendBeacon` to any host but Yandex Maps | **inline the data** into the page, or request it through the [host API](host-api.md) |
+| Network | `fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource`, `navigator.sendBeacon` to any host but Yandex Maps | Use the [host API](host-api.md) for viewer-specific data. Inline only snapshots safe for all page readers. |
 | Workers | `new Worker`, `SharedWorker`, `navigator.serviceWorker` | do work on the main thread |
 | Popups/dialogs | `window.open`, `alert`, `confirm`, `prompt` | render UI in the page |
 | Navigation / links | navigating the parent (`parent.location`, `top.location`); ordinary `<a href>` link navigation | post `{code:'OPEN_URL', data:{url}}` on click (below) |
@@ -118,8 +118,8 @@ Gating the listener leaves those links to the browser.
 - blocked tags and `<a download>`
 - `link-navigation` (advisory note): `<a href>` links with no `OPEN_URL` handler detected
 - `unguarded-open-url` (advisory note): `OPEN_URL` interception with no recognizable frame check
-- `host-api` (advisory note): the page calls the host API, so it needs `allowedEntryIds` at
-  upload and a fallback where the API is off
+- `host-api` (advisory note): list the datasets queried in `allowedEntryIds` at upload.
+  State alone needs no dataset list. Show a visible error where the API is off.
 - CSS `url()` / `@import` and `srcset` hosts off the allowlist
 - missing early `<meta charset>`; high `U+FFFD` density
 - wrapping markdown code fences

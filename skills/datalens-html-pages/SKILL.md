@@ -50,6 +50,17 @@ file export, opening links, and, where enabled, the experimental host API for li
 
 ## Authoring rules
 
+**Choose how the report gets its data.**
+
+- **Static snapshot.** Embed the requested data when everyone who can open the page may see
+  the same figures. Before embedding data from a dataset with row-level security (RLS), tell
+  the user that RLS applies when the author queries the dataset. Anyone with the HTML can
+  read every embedded row, even if their own dataset permissions would hide it.
+- **Live report.** Use the host API when figures must refresh or each viewer's permissions
+  must apply. If live queries are unavailable, explain the limitation and show a visible
+  message in the report. Do not offer or display substitute figures or silently switch to
+  a snapshot.
+
 **Allowed external resources** (everything else is blocked by the CSP):
 
 | Resource | Allowed from |
@@ -70,8 +81,7 @@ That script runs with the page's access to the viewer's data.
 **Yandex Maps JS API 2.1** works out of the box: load it from `api-maps.yandex.ru` (with the
 user's API key when they have one) and render into a fixed-height container. Scripts, tiles and
 the API's own requests are allowed. Use **2.1, not v3** — v3 refuses to load without a key and
-needs workers the sandbox blocks. Everything else about the sandbox still holds — your own data
-is inlined, not fetched.
+needs workers the sandbox blocks. The Maps exception does not allow fetching report data.
 
 ```html
 <script src="https://api-maps.yandex.ru/2.1/?apikey=YOUR_KEY&lang=ru_RU"></script>
@@ -84,8 +94,7 @@ is inlined, not fetched.
 - **Storage:** `localStorage`, `sessionStorage`, `indexedDB`, `document.cookie`, Cache API →
   keep all state in memory.
 - **Network:** `fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource`, `sendBeacon` to anything
-  except the Yandex Maps hosts — `connect-src` allows nothing else. **Inline your data into the
-  page** instead of fetching it, or ask the host for it (see *Live data and state* below).
+  except the Yandex Maps hosts.
 - **Frames/objects/forms:** nested `<iframe>`, `<object>`, `<embed>`, `<form>` submission,
   `<base>`.
 - **Workers, popups, dialogs, downloads, camera/geolocation/fullscreen**, navigating the parent
@@ -137,22 +146,34 @@ if (window.parent !== window) {
 **Live data and state (experimental)** — a page can ask the host to query a dataset or save
 its state behind a shareable link. The host runs each call as the **viewer**, so the data
 respects their permissions, and only for the datasets the page was granted at upload.
-Inline [assets/dl-host-api.js](assets/dl-host-api.js) and call it:
+Check [host availability](references/host-api.md#availability) on the target installation.
+
+Inline [assets/dl-host-api.js](assets/dl-host-api.js). Restore the selection on load and
+save it from the Share button before awaiting anything else in that handler.
 
 ```js
-const { schema, rows } = await DataLens.getDatasetData({
-  datasetId, columns: [regionGuid, salesGuid], // field GUIDs, looked up at generation time
-  filters: [{ guid: yearGuid, operation: 'eq', values: [2025] }], limit: 1000,
+async function load() {
+  const { data } = await DataLens.getState();
+  yearSelect.value = String([2024, 2025].includes(data?.year) ? data.year : 2025);
+  const { rows } = await DataLens.getDatasetData({
+    datasetId, columns: [regionGuid, salesGuid],
+    filters: [{ guid: yearGuid, operation: 'eq', values: [Number(yearSelect.value)] }],
+  });
+  renderRows(rows);
+}
+shareButton.addEventListener('click', async () => {
+  try {
+    await DataLens.createState({ year: Number(yearSelect.value) });
+    setStatus('Copy the updated address to share this view.');
+  } catch (error) {
+    showError(error);
+  }
 });
-const { hash } = await DataLens.createState({ year: 2025 }); // puts ?state=<hash> in the address bar
-const saved = await DataLens.getState();                     // { hash, data } of the opened link
+load().catch(showError);
 ```
 
-Use it only when the user wants live or per-viewer data, interactivity that re-queries, or a
-shareable view; a snapshot report still inlines its data. Four things to get right:
-
-- **It is off in production**, and data access needs a per-page list. Handle rejected calls
-  (`METHOD_NOT_ALLOWED`, `TIMEOUT`, `NOT_FRAMED`) with a visible message instead of a blank page.
+- **Show errors visibly.** Clear results on access denial. A missing dataset in the page's
+  list and a viewer without dataset permissions require different fixes.
 - **Tell the user what to allow** when uploading: every dataset the page reads, by ID and
   name. Saving that list requires access to Editor developer mode. When you publish yourself,
   pass the IDs as `allowedEntryIds`.
@@ -237,8 +258,8 @@ asked to download, and never navigate the frame elsewhere (the host blocks that 
 | Symptom | Cause | Fix |
 |---------|-------|-----|
 | Library never loads / CSP error in console | script/style host off the allowlist | serve it from jsdelivr / cdnjs / tailwind / yastatic |
-| Data never appears | code calls `fetch`/XHR | inline the dataset into the page at generation time, or request it through the host API |
-| Host API call rejected with `METHOD_NOT_ALLOWED` | the installation has the host API off (production), or shows the page without its isolated renderer | show a fallback where it is off |
+| Data never appears | code calls `fetch`/XHR | query the host for per-viewer data or inline a snapshot safe for the whole audience |
+| Host API call rejected with `METHOD_NOT_ALLOWED` | the API is unavailable for this method or page revision | show a live-data unavailable message |
 | Host API call rejected with `ENTRY_NOT_ALLOWED` | the dataset is not in the page's list of allowed datasets | upload the file again with the dataset added to the list |
 | Saving fails with `HTML_PAGE_DEVELOPER_MODE_DENIED` | only people with Editor developer mode can give a page access to data | ask someone with that access to upload it, or remove the datasets from the list |
 | Host API call never resolves | the request carried no `MessagePort`, or the page was opened outside DataLens | use `assets/dl-host-api.js`, which times out and rejects |

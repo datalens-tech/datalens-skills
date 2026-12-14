@@ -54,7 +54,7 @@ Notes / rationale:
   `font-src`.
 - **`connect-src`** lists only the Yandex Maps hosts, so the JS API can fetch its config and
   vector tiles. For everything else `fetch`/XHR/WebSocket/EventSource/`sendBeacon` still fail —
-  the page cannot reach your data over the network. Inline the data.
+  use the host API for per-viewer data. Inline only data safe for all page readers.
 - **`worker-src 'none'`** is explicit so it can't fall back to `script-src`.
 - **Yandex Maps JS API 2.1** (`api-maps.yandex.ru`, `*.api-maps.yandex.ru`, `*.maps.yandex.net`,
   `suggest-maps.yandex.ru` for the search control's suggestions) is allowed in `script-src`,
@@ -114,8 +114,8 @@ Use the framed-only delegated listener in
 [authoring-constraints.md](authoring-constraints.md), which leaves in-page anchors alone.
 
 **Call the host API** (experimental) — the only way a page gets live data. The page posts a
-request, the host checks the method and the requested dataset or chart against the page's own
-permission lists, paces the page's requests, runs the call through the
+request, the host checks the method and any requested dataset against the page's
+settings, paces the page's requests, runs the call through the
 DataLens UI gateway as the viewer, and answers on the `MessagePort` sent with the request:
 
 ```js
@@ -125,7 +125,7 @@ parent.postMessage({ code: 'API_REQUEST', data: { method, args } }, '*', [port2]
 ```
 
 The CSP is untouched: `connect-src` still blocks the page's own requests, and the host exposes
-four methods, not the DataLens API. See [host-api.md](host-api.md).
+`getDatasetData`, `getState` and `createState`. See [host-api.md](host-api.md).
 
 ### What the host API changes in the threat model
 

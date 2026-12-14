@@ -4,10 +4,18 @@ A page can ask the DataLens host page to run a small set of DataLens API methods
 what turns a static report into a mini-app: filters that re-query a dataset, a table that pages
 through query results, a view the user can share by link.
 
-> **Experimental, and off in production.** The host API sits behind a feature flag and is not
-> enabled in production installations yet. Where it is off, or where the page was uploaded
-> without permissions, every call is rejected. A page that uses it must still open and say
-> something sensible when the calls fail.
+## Availability
+
+The pilot defaults to **on** in Yandex Team development, preprod and staging, and **off** in
+production and other installations. Deployments and dynamic overrides vary. Check the target
+UI's effective `HtmlPagesApi` and `HtmlPagesRenderer` flags when available. The current page
+revision must run in the isolated renderer. An API schema listing `allowedEntryIds` alone
+does not establish support. If you cannot check, mark live support as unverified.
+
+At runtime, use the page's initial `getState()` or first required query as the check. A
+successful `getState()` with no saved selection confirms the bridge works. Only a successful
+dataset query confirms that viewer can read the dataset. A timeout is inconclusive.
+Do not create a page or save state just to probe support.
 
 ## How it works
 
@@ -17,11 +25,10 @@ gateway **as the user who is viewing the page**, and posts the result back.
 
 Consequences worth designing around:
 
-- **Data follows the viewer, not the author.** Dataset permissions, including RLS, are the
-  viewer's. Two people opening the same page can see different rows, and a viewer without
-  access to the dataset gets an error where the author saw data. Render that error.
-- **Nothing is baked in.** The page holds entity ids and field GUIDs, not rows. Inline data only
-  when the page must also work without the host API.
+- **Live queries use the viewer's permissions.** Row-level security can give two viewers
+  different results for the same query. Keep query results out of the HTML and shared state.
+- **Explain unavailable data.** If the host API is unavailable or access is denied, clear
+  the results and display the reason. Do not substitute other figures or display zeroes.
 - **Calls are asynchronous and can be slow.** A dataset query takes from a fraction of a second
   to tens of seconds. Show a loading state; do not block rendering on the first response.
 
@@ -35,7 +42,7 @@ rejected with `ENTRY_NOT_ALLOWED`. The list is empty by default.
 | Method | Works when |
 |--------|------------|
 | `getDatasetData` | the dataset is on the list; rows are limited to what the viewer can read |
-| `getState`, `createState` | always, where the host API is on |
+| `getState`, `createState` | no dataset list required; saving needs a recent user action |
 
 **Who can grant data access.** The list lets the page's code read data as each viewer, which is
 the trust an Editor chart needs. So saving a page with a non-empty list requires access to Editor
@@ -98,13 +105,14 @@ const { rows } = await DataLens.getDatasetData({ datasetId, columns: [regionGuid
 | `error.code` | Meaning | What the page should do |
 |--------------|---------|-------------------------|
 | `METHOD_NOT_ALLOWED` | the host API is off in this installation, DataLens is showing the page without its isolated renderer, or the method does not exist | say that live data is unavailable here; do not retry |
-| `ENTRY_NOT_ALLOWED` | the dataset is not in the page's list of allowed datasets | say which dataset is missing; do not retry |
+| `ENTRY_NOT_ALLOWED` | the dataset is missing from the page's list | tell the author which dataset to check |
+| `ACCESS_DENIED` | the viewer lacks access | clear results and show a visible access message |
 | `TOO_MANY_REQUESTS` | the host's queue is full, or `createState` is called too often | wait and retry; send fewer requests |
 | `USER_ACTIVATION_REQUIRED` | `createState` did not follow a click or key press in the page | call it from a button's click handler |
 | `INVALID_STATE` | the link's state was not saved by this page, or is malformed | ignore it and open the default view |
 | `INVALID_ARGS`, `VALIDATION_ERROR` | the arguments do not match the method's schema | fix the call |
 | `TIMEOUT` (client-side) | nothing answered: an older DataLens version, a very slow query, or a message the host dropped for exceeding its rate | offer a retry |
-| `NOT_FRAMED` (client-side) | the file was opened outside DataLens | show a placeholder or sample data |
+| `NOT_FRAMED` (client-side) | the file was opened outside DataLens | explain that live data requires opening the page in DataLens |
 | anything else | the DataLens API error, passed through with its own `code` and `message` | show `message` |
 
 Branch on `code`, not on `status`: the host often reports 500 for an error that is really "not
@@ -155,7 +163,14 @@ State is how a user shares what they clicked together in the page. It works like
 state link.
 
 ```js
-const { hash } = await DataLens.createState({ filters: { region: ['North'] }, tab: 'map' });
+shareButton.addEventListener('click', async () => {
+  try {
+    await DataLens.createState({ filters: { region: [regionSelect.value] }, tab: 'map' });
+    setStatus('Copy the updated address to share this view.');
+  } catch (error) {
+    showError(error);
+  }
+});
 ```
 
 The host stores the object, puts `?state=<hash>` into the address bar of the DataLens page, and
@@ -188,14 +203,19 @@ if (data) applyState(data);
 async function load() {
   setStatus('loading');
   try {
-    const saved = await DataLens.getState().catch(() => null);
-    if (saved && saved.data) applyState(saved.data);
+    const saved = await DataLens.getState().catch(error => {
+      if (error.code === 'INVALID_STATE') return null;
+      throw error;
+    });
+    if (saved?.data) applyValidatedState(saved.data);
     render(await DataLens.getDatasetData(buildQuery()));
     setStatus('ready');
   } catch (error) {
-    setStatus(error.code === 'METHOD_NOT_ALLOWED' || error.code === 'NOT_FRAMED'
-      ? 'Live data is not available here'
-      : `Could not load data: ${error.message}`);
+    clearResults();
+    if (error.code === 'ACCESS_DENIED') setStatus('You do not have access to this dataset.');
+    else if (error.code === 'ENTRY_NOT_ALLOWED') setStatus('Dataset missing from page settings.');
+    else if (error.code === 'TIMEOUT') setStatus('No response. Try again.');
+    else setStatus('Live data is unavailable here.');
   }
 }
 ```

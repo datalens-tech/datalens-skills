@@ -122,7 +122,9 @@ found" or "not supported".
 
 ## `getDatasetData`
 
-Queries a dataset the way a chart does: dimensions group, measures aggregate.
+Queries the current published version of the dataset. Omit `revId` and `branch` from the
+request. The host rejects both, including `branch: 'published'`. Dimensions group rows and
+measures aggregate them.
 
 ```js
 const result = await DataLens.getDatasetData({

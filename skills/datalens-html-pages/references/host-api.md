@@ -72,8 +72,10 @@ port1.onmessage = ({ data }) => { /* { result } or { error: { code, message, sta
 parent.postMessage({ code: 'API_REQUEST', data: { method, args } }, '*', [port2]);
 ```
 
-A request without a port gets no answer. The host answers only the frame it rendered, and it
-paces the page:
+A request without a port gets no answer. The host answers only the frame it rendered.
+
+The rate, concurrency and queue limits below are approximate. Handle `TOO_MANY_REQUESTS`
+and timeouts even when you expect to be within those limits.
 
 - **Data requests** (`getDatasetData` and the first `getState` for a link)
   share one queue: 4 run at a time and up to 20 more wait. After a burst of 20 the queue drains

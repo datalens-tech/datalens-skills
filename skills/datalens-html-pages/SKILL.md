@@ -47,6 +47,7 @@ The net effect: **make the page fully self-contained.** Inline your own CSS/JS (
 `'unsafe-inline'`/`'unsafe-eval'`), pull libraries only from allowlisted CDNs, and never rely on
 network or storage. The parent page is reachable only through the `postMessage` protocol below:
 file export, opening links, and, where enabled, the experimental host API for live data.
+The `postMessage` rate limits in this skill and its references are approximate.
 
 ## Authoring rules
 

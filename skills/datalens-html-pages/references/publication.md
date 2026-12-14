@@ -49,10 +49,10 @@ page at the destination before retrying, and verify what you find as below.
    the ID, `scope: "artifact"`, and `type: "html-page"`. For a folder, compare the full `key`; for
    a workbook, compare `workbookId` and the last non-empty segment of `key`. `name` is a creation
    argument, not a response field.
-3. Check the stored content: get `getHtmlPagePreviewUrl` for the published branch and fetch it at
-   once, since it expires in seconds. Expect the report's content and charset, not byte equality,
-   because the server injects CSP. This verifies storage, not the `/pages/` route or browser
-   rendering; report it as such, or say the content was not checked if the command is unavailable.
+3. Get `getHtmlPagePreviewUrl` for the published branch and fetch the URL before it expires.
+   Decode the body as UTF-8 and check for the expected report content. Renderer uploads can
+   arrive as binary attachments. Legacy uploads can include an injected policy. Report this
+   as a storage check only, or say if you could not check the content.
 4. Return the permanent link `<UI endpoint>/pages/<entryId>`: the UI endpoint, not the API one,
    and the entry ID, not `revId`, `publishedId`, or the bucket object ID. A `/navigate/` or
    `/navigation/` URL or the preview URL is not the report link.

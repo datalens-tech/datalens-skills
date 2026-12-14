@@ -19,44 +19,29 @@ metadata:
 
 # DataLens HTML pages
 
-DataLens serves standalone HTML pages — whole documents, usually AI-generated reports — by
-storing them in a private bucket and rendering them in a **locked-down sandboxed iframe** from a
-**short-TTL presigned URL**, with a **Content-Security-Policy injected as a `<meta>` tag at
-upload**. You author a complete `<!DOCTYPE html>` page; scripts run, but only from an allowlist of
-CDNs, and most browser APIs are blocked.
+Write a complete, self-contained `<!DOCTYPE html>` document. DataLens runs its scripts in a
+sandboxed iframe with an opaque origin. Keep working state in memory. Inline your own CSS and
+JavaScript, and use only the allowed resources below. DataLens supplies the
+[content security policy and sandbox](references/csp-and-sandbox.md).
 
-> **Not this skill:** HTML *inside a chart* — markup functions, HTML-markup table cells,
-> `ChartEditor.generateHtml`. That is a different feature with a strict tag/attribute allowlist
-> and **no scripts at all**. This skill is only for standalone HTML *pages*.
+Use `parent.postMessage` for downloads, opening links and, where enabled, live queries and
+shared state. The message limits in this skill and its references are approximate.
 
-## The runtime in one picture
-
-- **Sandboxed iframe:** `sandbox="allow-scripts"`, `allow=""`, `referrerpolicy="no-referrer"`, and
-  crucially **no `allow-same-origin`** — the page runs in an opaque origin (parent also sends
-  `Cross-Origin-Opener-Policy: same-origin`). Same-origin isolation depends on this; never assume
-  same-origin access.
-- **Injected CSP** (you do **not** write it — the platform prepends it, idempotently):
-  `default-src 'none'` with a small allowlist for `script`/`style`/`font`/`img`/`media`,
-  `connect-src` opened only to the Yandex Maps hosts, and `form-action`, `frame-src`,
-  `object-src`, `worker-src`, `base-uri` all `'none'`.
-  Full policy in [references/csp-and-sandbox.md](references/csp-and-sandbox.md).
-- **Served** from a presigned GET that expires in **10–30 seconds**, after a server-side
-  permission check. Theme/language ride along as signed query params.
-
-The net effect: **make the page fully self-contained.** Inline your own CSS/JS (the CSP allows
-`'unsafe-inline'`/`'unsafe-eval'`), pull libraries only from allowlisted CDNs, and never rely on
-network or storage. The parent page is reachable only through the `postMessage` protocol below:
-file export, opening links, and, where enabled, the experimental host API for live data.
-The `postMessage` rate limits in this skill and its references are approximate.
+Browsers without the User Activation API cannot open report links through the host,
+export files or save a shared selection. Reading state and querying datasets still work
+where the host API is available.
 
 ## Authoring rules
 
 **Choose how the report gets its data.**
 
 - **Static snapshot.** Embed the requested data when everyone who can open the page may see
-  the same figures. Before embedding data from a dataset with row-level security (RLS), tell
-  the user that RLS applies when the author queries the dataset. Anyone with the HTML can
-  read every embedded row, even if their own dataset permissions would hide it.
+  the same figures. Before embedding protected data, explain that anyone with the HTML
+  can read every embedded row. Dataset permissions and row-level security (RLS) apply
+  when the author queries the data and cannot restrict access to copies in the file.
+  When writing JSON into an inline script, escape every `<` during generation with
+  `JSON.stringify(rows).replaceAll('<', '\\u003c')`. This keeps text in a row from
+  closing the script element.
 - **Live report.** Use the host API when figures must refresh or each viewer's permissions
   must apply. If live queries are unavailable, explain the limitation and show a visible
   message in the report. Do not offer or display substitute figures or silently switch to
@@ -112,24 +97,21 @@ const lang  = new URLSearchParams(location.search).get('lang');  // 'ru' | 'en'
 When designing and generating HTML, try to create a page that supports available themes, languages
 and also adaptive: some users will view them via mobile web version of the DataLens.
 
-**Exporting a file** — the download APIs are blocked; hand data to the host instead. The host
-verifies `event.source`, applies a MIME allowlist and a 20 MB cap, sanitizes the filename, and
-asks the user to confirm the download. Post the message from a button's click handler: the host
-ignores an `EXPORT` that does not follow a click or key press in the page, and accepts one every
-10 seconds. The page gets no reply when an export is ignored, so build the file from data it
-already holds and post at once: some browsers, Safari among them, count a click as recent for
-only about a second. If the file needs a slow query, run it first and offer the download after:
+**Exporting a file** — the host checks the MIME type and size (about 20 MB), sanitizes the
+filename and asks for confirmation. Send `EXPORT` directly from the download button's click
+handler. If a query is needed, finish it before enabling the button. The host accepts about
+one export every 10 seconds and sends no reply when it ignores one.
 
 ```js
-parent.postMessage({ code: 'EXPORT', data: { name: 'report.csv', mime: 'text/csv', data: csvString } }, '*');
+exportButton.addEventListener('click', () => {
+  const data = { name: 'report.csv', mime: 'text/csv', data: csvString };
+  parent.postMessage({ code: 'EXPORT', data }, '*');
+});
 ```
 
-**Opening links** — an ordinary `<a href>` does **not** navigate inside the sandbox (opaque
-origin; even `target="_blank"` only reaches `about:blank`). To open a URL, ask the host: intercept
-the click, `preventDefault()`, and post `OPEN_URL`. Post it from the click itself: the host
-ignores an `OPEN_URL` that does not follow a click or key press in the page, and one sent while
-its confirmation dialog is open. One delegated listener covers every link —
-**gate it on being framed** so the file still works opened top-level or previewed locally.
+**Opening links** — send `OPEN_URL` for HTTPS links directly from the click handler. The
+host may ask for confirmation and ignores new requests while a dialog is open. Install
+the listener only when framed so links also work in a local preview.
 
 ```js
 if (window.parent !== window) {
@@ -144,52 +126,21 @@ if (window.parent !== window) {
 }
 ```
 
-**Live data and state (experimental)** — a page can ask the host to query a dataset or save
-its state behind a shareable link. The host runs each call as the **viewer**, so the data
-respects their permissions, and only for the datasets the page was granted at upload.
-Check [host availability](references/host-api.md#availability) on the target installation.
+**Live data and state (experimental)**
 
-Inline [assets/dl-host-api.js](assets/dl-host-api.js). Restore the selection on load and
-save it from the Share button before awaiting anything else in that handler.
+Read [the host API guide](references/host-api.md) for availability checks, examples and
+error handling. Inline [assets/dl-host-api.js](assets/dl-host-api.js) into the report.
 
-```js
-async function load() {
-  const { data } = await DataLens.getState();
-  yearSelect.value = String([2024, 2025].includes(data?.year) ? data.year : 2025);
-  const { rows } = await DataLens.getDatasetData({
-    datasetId, columns: [regionGuid, salesGuid],
-    filters: [{ guid: yearGuid, operation: 'eq', values: [Number(yearSelect.value)] }],
-  });
-  renderRows(rows);
-}
-shareButton.addEventListener('click', async () => {
-  try {
-    await DataLens.createState({ year: Number(yearSelect.value) });
-    setStatus('Copy the updated address to share this view.');
-  } catch (error) {
-    showError(error);
-  }
-});
-load().catch(showError);
-```
-
-- **Show errors visibly.** Clear results on access denial. A missing dataset in the page's
-  list and a viewer without dataset permissions require different fixes.
-- **Tell the user what to allow** when uploading: every dataset the page reads, by ID and
-  name. Saving that list requires access to Editor developer mode. When you publish yourself,
-  pass the IDs as `allowedEntryIds`.
-- **Look up field GUIDs before writing the page**; no host method lists a dataset's fields.
-- **Treat every value the page receives as untrusted text.** Rows and restored state can hold text
-  written by other people, and a state link can be built by anyone. Never pass such values to
-  `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `document.write` or an HTML template string:
-  set text with `textContent`, or escape it first. Check the shape of restored state before
-  applying it.
-
-Save filters and selections in shared state. When someone opens the link, restore those choices
-and query the data with that viewer's permissions.
-
-Arguments, result shapes, errors and the raw message format are in
-[references/host-api.md](references/host-api.md) — read it before using any of these methods.
+- Look up field GUIDs before generating the page. Tell the user which datasets to allow
+  by name and ID. When publishing, pass those IDs as `allowedEntryIds`. Saving a nonempty
+  list requires Editor developer access and view permission on every listed dataset.
+- Restore and validate `getState()` on startup. Query `getDatasetData` with the restored
+  filters so each viewer's permissions apply. Clear results on access denial and explain
+  whether the page is missing a dataset or the viewer lacks access.
+- Call `DataLens.createState` directly from the Share button before any other `await`.
+  Disable the button until the call settles. Share filters and selections only.
+- Treat rows and restored state as untrusted. Render text with `textContent` and keep
+  these values out of HTML strings, event handlers and URLs.
 
 **Encoding & size** (enforced at upload):
 
@@ -217,8 +168,7 @@ page however they ask; the sandbox and CSP rules above still apply.
 
 ## Validate before you upload
 
-Lint the page against the exact CSP allowlist and sandbox constraints — a clean run means nothing
-will be blocked or stripped at render:
+Check for common CSP and sandbox violations. A clean run cannot verify runtime behavior.
 
 ```bash
 python scripts/validate_page.py report.html          # errors + warnings
@@ -235,24 +185,9 @@ missing charset, mojibake, wrapping code fences, and oversize pages. Run
 To upload or publish a page and return its permanent link, follow
 [references/publication.md](references/publication.md).
 
-Serving is server-side; know the shape so you author correctly:
-
-- **Presigned GET, 10–30 s TTL**, minted only after a permission check (no TOCTOU gap). Don't
-  build flows that assume a long-lived URL.
-- Object stored with `Content-Type: text/html; charset=utf-8`, `Content-Disposition: inline`,
-  `Cache-Control: no-store`. Upload is server-side JSON-RPC (no presigned PUTs — the server owns
-  CSP injection and metadata).
-- The iframe carries the sandbox above; the parent sends `COOP: same-origin`.
-
-**Accepted risks to design around** (details in
-[references/csp-and-sandbox.md](references/csp-and-sandbox.md)): a URL opened top-level (within its
-TTL) loses the iframe sandbox but keeps the injected CSP; a page can self-navigate via
-`<meta http-equiv="refresh">`; allowlisted CDNs are not SRI-pinned. The frame is isolated from
-the host's origin, but the page's author controls everything in it, so **do not put viewer data,
-parameters, or live LLM output that must stay private into the file** — it is a report, not a
-trusted app surface. A page granted the host API does receive the viewer's data at runtime:
-keep that data on the page. Do not copy it into `OPEN_URL` links, export only what the user
-asked to download, and never navigate the frame elsewhere (the host blocks that for such pages).
+Keep viewer data out of URLs, shared state and external requests. Export only what the
+viewer asked to download. See [serving and isolation](references/csp-and-sandbox.md#serving)
+for the differences between the renderer and a legacy preview.
 
 ## Common pitfalls → fixes
 

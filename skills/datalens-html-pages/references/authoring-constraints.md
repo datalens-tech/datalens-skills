@@ -1,9 +1,8 @@
 # Authoring constraints
 
-Exhaustive rules for a DataLens HTML page. The runtime = opaque-origin sandboxed iframe + injected
-CSP ([csp-and-sandbox.md](csp-and-sandbox.md)). Golden rule: **self-contained, network-less,
-state-in-memory.** The one sanctioned exception is the experimental host API
-([host-api.md](host-api.md)): data and saved state requested from the host over `postMessage`.
+DataLens applies a [sandbox and content security policy](csp-and-sandbox.md). Keep the page
+self-contained and working state in memory. Use the experimental [host API](host-api.md)
+for dataset queries and shared state.
 
 ## Allowed external resources
 
@@ -49,7 +48,7 @@ Rewrite off-allowlist libraries through an allowed mirror:
 
 ## Parameters in
 
-Theme and language arrive as signed query params:
+Read theme and language from the report URL.
 
 ```js
 const params = new URLSearchParams(location.search);
@@ -64,20 +63,13 @@ const lang  = params.get('lang');  // 'ru' | 'en'
 **Export a file** (download APIs are blocked). The host validates the source frame, enforces a MIME
 allowlist and a 20 MB cap, sanitizes the filename, and asks the user to confirm the download.
 The cap counts the characters of `data`, so a base64 file (xlsx, png) can be about 15 MB at most.
-Call it from a click or key handler: the host ignores an `EXPORT` that does not follow one, and
-accepts one every 10 seconds. A refused export gets no answer, so check the size before sending
-and tell the user when a file is too large:
+Prepare the data before enabling the export button. The host accepts about one export every
+10 seconds and ignores excess requests without a reply. Check the size before sending.
 
-```js
-function exportFile(name, mime, data) {
-  parent.postMessage({ code: 'EXPORT', data: { name, mime, data } }, '*');
-}
-exportFile('report.csv', 'text/csv', csvString);
-```
+See the [export button example](../SKILL.md#authoring-rules).
 
-**Open a link** (ordinary navigation is blocked — an `<a href>` does nothing, and `target="_blank"`
-only reaches `about:blank`). Attach one delegated listener that turns link clicks into `OPEN_URL`,
-gated on being framed:
+**Open a link** by sending `OPEN_URL` for HTTPS links from a click handler. Only intercept
+links when framed so the browser can handle them in a local preview.
 
 ```js
 if (window.parent !== window) {
@@ -89,10 +81,6 @@ if (window.parent !== window) {
   });
 }
 ```
-
-A presigned URL opened top-level within its TTL, or a local preview, has `parent === window`:
-nothing answers `OPEN_URL`, so ungated `preventDefault()` cancels navigation.
-Gating the listener leaves those links to the browser.
 
 **Request data or state** (experimental, per-page permissions, off in production). Post
 `{code:'API_REQUEST', data:{method, args}}` together with a `MessagePort`; the host answers

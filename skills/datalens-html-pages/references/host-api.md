@@ -19,9 +19,8 @@ Do not create a page or save state just to probe support.
 
 ## How it works
 
-The sandbox does not change: the page still has no network access of its own. Instead it posts a
-request to the host with `parent.postMessage`, the host runs the call through the DataLens UI
-gateway **as the user who is viewing the page**, and posts the result back.
+The report posts a request with `parent.postMessage`. The renderer forwards it to the host,
+which calls the DataLens UI gateway **as the viewer** and returns the result.
 
 Consequences worth designing around:
 
@@ -34,33 +33,25 @@ Consequences worth designing around:
 
 ## Permissions
 
-Where the installation enables the host API and shows pages through its isolated renderer, every
-page can save and restore its state (`getState`, `createState`). Reading data takes one more step: the page carries a list of the
-datasets it may read, set when its file is uploaded. A dataset that is not on the list is
-rejected with `ENTRY_NOT_ALLOWED`. The list is empty by default.
+When the [availability conditions](#availability) hold, a page can save and restore
+selections. At upload time the author chooses which datasets it can query. The list
+starts empty. Requests for unlisted datasets fail with `ENTRY_NOT_ALLOWED`.
 
-| Method | Works when |
-|--------|------------|
-| `getDatasetData` | the dataset is on the list; rows are limited to what the viewer can read |
-| `getState`, `createState` | no dataset list required; saving needs a recent user action |
-
-**Who can grant data access.** The list lets the page's code read data as each viewer, which is
-the trust an Editor chart needs. So saving a page with a non-empty list requires access to Editor
-developer mode (on Yandex Team, membership in the Editor developer group), and view permission on
-every listed dataset. Without developer mode the save fails with
-`HTML_PAGE_DEVELOPER_MODE_DENIED`. A page that only saves state needs neither.
+**Who can grant data access.** Saving a page with a nonempty list requires Editor developer
+access and view permission on every listed dataset, even when keeping the existing list.
+On YaTeam the Editor check normally requires membership in the developer group. Development
+defaults and farm environments skip the group check. A failed developer check returns
+`HTML_PAGE_DEVELOPER_MODE_DENIED`. A page that only saves state needs neither permission.
 
 - **In the UI:** the upload form has a picker for datasets (search by name, or paste IDs).
   Set it before choosing the file: the list changes only together with an upload.
-- **Through the API:** pass `allowedEntryIds` to `createHtmlPage` / `updateHtmlPage`, for example
-  `"allowedEntryIds": ["<datasetId>"]`. On update, omit it to keep the current list and pass `[]`
-  to revoke everything; either way the update must include `content`. Up to 50 entries. Where the
+- **Through the API:** pass up to 20 dataset IDs in `allowedEntryIds` when creating a page
+  or replacing its HTML. For example, use `"allowedEntryIds": ["<datasetId>"]`. When replacing
+  `content`, omit the list to keep existing links or pass `[]` to remove them all. Where the
   host API is off, passing `allowedEntryIds` fails with a validation error. The entries are stored
   as links of the page, so they show up among its related objects.
 
-Ask for the objects the page actually uses and nothing more. Give the user the exact list — the
-ID and name of every dataset — and say that saving it needs Editor developer mode,
-because a page uploaded without its list looks broken rather than unauthorized.
+List only the datasets the page uses. Give the user the name and ID of each one.
 
 ## The message protocol
 
@@ -80,16 +71,21 @@ and timeouts even when you expect to be within those limits.
 - **Data requests** (`getDatasetData` and the first `getState` for a link)
   share one queue: 4 run at a time and up to 20 more wait. After a burst of 20 the queue drains
   at 40 requests a minute. A request that finds the queue full is rejected with
-  `TOO_MANY_REQUESTS`. One request per widget is fine, one per table cell is not.
+  `TOO_MANY_REQUESTS`. Limit parallel queries when loading many widgets.
+- **Client timeout.** The bundled client waits 60 seconds by default, including time in
+  the queue. A timeout closes the reply port and the host can still be working. For a
+  known slow query, use `DataLens.getDatasetData(args, {timeout: 90000})` to wait up
+  to 90 seconds. This changes only the client timer. It restarts when the tab becomes
+  visible again.
 - **While the DataLens tab is hidden**, queued requests wait and run when the tab is visible
   again; requests already running finish. Nothing special comes back: each answer arrives later
   on its own port, so the page keeps working without extra code. Do not poll in the background.
-- **`createState`** has its own limit: 3 in a row, then one every 3 seconds. It also needs a
-  click or key press in the page within the last few seconds, so call it from the handler of a
-  "Share" or "Save view" button, before any other `await`. Called from a timer or on load it is
-  rejected with `USER_ACTIVATION_REQUIRED`. Some browsers, Safari among them, count a click as
-  recent for only about a second.
-- **Arguments** may take up to 128 KB as JSON; larger ones are rejected with `INVALID_ARGS`.
+- **`createState`** allows about three saves in a row, then one every three seconds.
+  Call it from the Share button before any other `await`. The browser's transient user
+  activation may expire while waiting. If `navigator.userActivation` is unavailable,
+  explain that saving requires a browser with the User Activation API. Otherwise offer
+  a retry from the button on `USER_ACTIVATION_REQUIRED`.
+- **Arguments** can contain at most 131,072 UTF-16 code units after JSON serialization.
 - **Every message** to the host, of any `code`, counts toward 20 a second and 300 a minute.
   Messages over that are dropped without an answer, so the bundled client times out.
 
@@ -108,23 +104,24 @@ const { rows } = await DataLens.getDatasetData({ datasetId, columns: [regionGuid
 |--------------|---------|-------------------------|
 | `METHOD_NOT_ALLOWED` | the host API is off in this installation, DataLens is showing the page without its isolated renderer, or the method does not exist | say that live data is unavailable here; do not retry |
 | `ENTRY_NOT_ALLOWED` | the dataset is missing from the page's list | tell the author which dataset to check |
-| `ACCESS_DENIED` | the viewer lacks access | clear results and show a visible access message |
+| `ACCESS_DENIED`, `ERR.DS_API.US.ACCESS_DENIED` | the viewer lacks access | clear results and show a visible access message |
 | `TOO_MANY_REQUESTS` | the host's queue is full, or `createState` is called too often | wait and retry; send fewer requests |
-| `USER_ACTIVATION_REQUIRED` | `createState` did not follow a click or key press in the page | call it from a button's click handler |
+| `USER_ACTIVATION_REQUIRED` | the host could not confirm recent user interaction | call `createState` directly from a click handler |
 | `INVALID_STATE` | the link's state was not saved by this page, or is malformed | ignore it and open the default view |
 | `INVALID_ARGS`, `VALIDATION_ERROR` | the arguments do not match the method's schema | fix the call |
 | `TIMEOUT` (client-side) | nothing answered: an older DataLens version, a very slow query, or a message the host dropped for exceeding its rate | offer a retry |
 | `NOT_FRAMED` (client-side) | the file was opened outside DataLens | explain that live data requires opening the page in DataLens |
 | anything else | the DataLens API error, passed through with its own `code` and `message` | show `message` |
 
-Branch on `code`, not on `status`: the host often reports 500 for an error that is really "not
-found" or "not supported".
+Check `code` first. A 403 can also indicate a permission error. A 500 alone does not
+identify the cause.
 
 ## `getDatasetData`
 
-Queries the current published version of the dataset. Omit `revId` and `branch` from the
-request. The host rejects both, including `branch: 'published'`. Dimensions group rows and
-measures aggregate them.
+Queries use the published branch. If an extract is available, its data and schema can lag
+behind the latest published revision until refresh. Omit `revId` and `branch`. The host
+rejects either selector, including `branch: 'published'`. Dimensions group rows and measures
+aggregate them.
 
 ```js
 const result = await DataLens.getDatasetData({
@@ -163,16 +160,18 @@ the dataset has none, ask the user to add one.
 
 ## State: `createState` and `getState`
 
-State is how a user shares what they clicked together in the page. It works like a dashboard's
-state link.
+Allow one save at a time so that a slower response cannot replace a newer selection.
 
 ```js
 shareButton.addEventListener('click', async () => {
+  shareButton.disabled = true;
   try {
     await DataLens.createState({ filters: { region: [regionSelect.value] }, tab: 'map' });
     setStatus('Copy the updated address to share this view.');
   } catch (error) {
     showError(error);
+  } finally {
+    shareButton.disabled = false;
   }
 });
 ```
@@ -182,7 +181,7 @@ returns the hash. The link the user copies from the address bar now restores tha
 
 ```js
 const { hash, data } = await DataLens.getState(); // { hash: null, data: null } when the link has no state
-if (data) applyState(data);
+if (data) applyValidatedState(data);
 ```
 
 - Pass a plain JSON object with `JSON.stringify(data).length <= 1000`. The limit includes keys
@@ -193,11 +192,8 @@ if (data) applyState(data);
 - **Treat restored state as untrusted input.** Anyone who can open the page can save any object
   as its state and send the link to someone else. Check every field's type and allowed values
   before using it, and never insert it as HTML (see *Security notes* below).
-- The page cannot read the address bar and cannot pick a hash: `getState` returns the state of
-  the link the viewer opened, and nothing else.
-- A state is immutable. Each `createState` makes a new one, so call it on an explicit action
-  ("Save view", "Share"), not on every change. The host needs a click or key press just before
-  the call (see the pacing above), so a timer or start-up code cannot save state.
+- `getState` reads the selection in the current link. The page cannot choose a hash.
+  Saving the same selection again may reuse its hash. Save only on an explicit action.
 - Restore once, at start-up, before the first data request, so the first query already uses the
   restored filters.
 
@@ -216,10 +212,15 @@ async function load() {
     setStatus('ready');
   } catch (error) {
     clearResults();
-    if (error.code === 'ACCESS_DENIED') setStatus('You do not have access to this dataset.');
-    else if (error.code === 'ENTRY_NOT_ALLOWED') setStatus('Dataset missing from page settings.');
-    else if (error.code === 'TIMEOUT') setStatus('No response. Try again.');
-    else setStatus('Live data is unavailable here.');
+    if (error.code === 'ENTRY_NOT_ALLOWED') {
+      setStatus('Dataset missing from page settings.');
+    } else if (error.code === 'ACCESS_DENIED' || error.code === 'ERR.DS_API.US.ACCESS_DENIED' || error.status === 403) {
+      setStatus('You do not have permission to load this report data.');
+    } else if (error.code === 'TIMEOUT') {
+      setStatus('No response. Try again.');
+    } else {
+      setStatus('Live data is unavailable here.');
+    }
   }
 }
 ```
@@ -231,15 +232,12 @@ async function load() {
   answer, a value in a shared table, or a state link built by anyone who can open the page. If
   such text reaches `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `document.write` or an HTML
   template string, it runs as code inside the page, with the page's access to the viewer's data.
-  Build elements with `createElement` and set text with `textContent` and attributes with
-  `setAttribute`, or escape every value first. For libraries that accept HTML (tooltips, table
-  cells, chart labels), pass escaped text or use their plain-text option. This applies to every
-  page, including generated ones: when unsure, use `textContent`.
+  Build elements with `createElement` and write plain text with `textContent`. Only use
+  `setAttribute` with fixed, inert attributes such as `aria-label`. Keep untrusted values
+  out of event handlers and URLs. Use plain-text mode for tooltips, cells and chart labels.
 - The page acts with the viewer's access. Request only the data the page shows; do not pull
   whole tables "just in case".
 - The existing channels out of the sandbox are unchanged and now carry more weight: `OPEN_URL`
   can put values into a URL, `EXPORT` hands a file to the user. Never place query results into a
   link, and export only what the user asked to download.
-- Do not navigate the frame (`location.href = …`, `<meta http-equiv="refresh">`). For a page
-  with host API access the host blocks any navigation away from the page's own file, and the
-  frame goes blank.
+- Keep the report in its frame. The renderer restricts navigation to its own content URL.

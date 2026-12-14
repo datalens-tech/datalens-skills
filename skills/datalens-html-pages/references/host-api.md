@@ -45,7 +45,7 @@ defaults and farm environments skip the group check. A failed developer check re
 
 - **In the UI:** the upload form has a picker for datasets (search by name, or paste IDs).
   Set it before choosing the file: the list changes only together with an upload.
-- **Through the API:** pass up to 20 dataset IDs in `allowedEntryIds` when creating a page
+- **Through the API:** pass up to 5 dataset IDs in `allowedEntryIds` when creating a page
   or replacing its HTML. For example, use `"allowedEntryIds": ["<datasetId>"]`. When replacing
   `content`, omit the list to keep existing links or pass `[]` to remove them all. Where the
   host API is off, passing `allowedEntryIds` fails with a validation error. The entries are stored

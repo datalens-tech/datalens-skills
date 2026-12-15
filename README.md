@@ -66,6 +66,8 @@ Full per-tool paths and contributor setup are in **[INSTALL.md](INSTALL.md)**.
 
 ## Validation
 
+Run these checks from the root of a repository clone.
+
 ```bash
 node scripts/validate_skills.mjs                              # frontmatter + naming
 bash tests/datalens-sdk/test_bootstrap.sh                     # SDK setup and upgrade protocol
@@ -77,6 +79,7 @@ These run in CI on every PR and have no external dependencies.
 
 ## Contributing & license
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) (external contributors must adopt the Yandex CLA). Adding a
+See [CONTRIBUTING.md](https://github.com/datalens-tech/datalens-skills/blob/main/CONTRIBUTING.md)
+(external contributors must adopt the Yandex CLA). Adding a
 skill is just a new folder under `skills/` with a valid `SKILL.md`. Licensed under
 [Apache-2.0](LICENSE).

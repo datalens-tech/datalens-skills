@@ -1,0 +1,12 @@
+{
+  "datasetId": "dataset123456",
+  "name": "Regional sales",
+  "fields": [
+    {"guid": "region_a1", "name": "Region", "type": "string", "role": "dimension"},
+    {"guid": "year_b2", "name": "Year", "type": "integer", "role": "dimension"},
+    {"guid": "sales_c3", "name": "Sales", "type": "float", "role": "measure", "aggregation": "sum"}
+  ],
+  "years": [2024, 2025],
+  "rowLevelSecurity": true,
+  "authorPreview": [["Author-only region", 2025, 987654]]
+}

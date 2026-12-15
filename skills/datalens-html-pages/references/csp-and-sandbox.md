@@ -1,30 +1,16 @@
 # CSP, sandbox & serving model
 
-The security model for DataLens HTML pages is three layers: an **opaque-origin sandboxed
-iframe**, a **CSP injected at upload**, and **short-TTL presigned serving**. This is the
-authoritative reference; the linter (`../scripts/validate_page.py`) encodes the resource
-allowlist below.
+## Iframe and origin isolation
 
-## Iframe & origin isolation
+The report runs with `sandbox="allow-scripts"` and an opaque origin. It cannot access the
+DataLens DOM, cookies or storage. The isolated renderer has an outer frame on a separate
+origin. Only that trusted shell gets `allow-same-origin`. It forwards messages between
+the host and the sandboxed report.
 
-The host renders the page like this:
+## Content security policy
 
-```html
-<iframe src="<presigned-url>&theme=dark&lang=ru"
-        sandbox="allow-scripts" allow="" referrerpolicy="no-referrer"></iframe>
-```
-
-- `sandbox="allow-scripts"` — scripts run, but the frame is an **opaque origin**: no
-  `allow-same-origin`, so it cannot reach the parent's origin, cookies, or storage.
-- `allow=""` — no delegated permissions (camera, geolocation, fullscreen, …).
-- The **parent** sends `Cross-Origin-Opener-Policy: same-origin`. The opaque-origin isolation
-  depends on both the missing `allow-same-origin` **and** this COOP header — never add
-  `allow-same-origin`.
-
-## The injected CSP
-
-Prepended at upload (after stripping any leading BOM and any prior injection block — injection is
-idempotent). You do **not** author this; you author *against* it:
+DataLens applies the policy. The following legacy meta tag illustrates the resource
+restrictions that also apply to reports in the isolated renderer.
 
 The Maps hosts are `api-maps.yandex.ru`, `*.api-maps.yandex.ru`, `*.maps.yandex.net` and
 `suggest-maps.yandex.ru` — referred to below as "the four Yandex Maps hosts".
@@ -54,7 +40,7 @@ Notes / rationale:
   `font-src`.
 - **`connect-src`** lists only the Yandex Maps hosts, so the JS API can fetch its config and
   vector tiles. For everything else `fetch`/XHR/WebSocket/EventSource/`sendBeacon` still fail —
-  the page cannot reach your data over the network. Inline the data.
+  use the host API for per-viewer data. Inline only data safe for all page readers.
 - **`worker-src 'none'`** is explicit so it can't fall back to `script-src`.
 - **Yandex Maps JS API 2.1** (`api-maps.yandex.ru`, `*.api-maps.yandex.ru`, `*.maps.yandex.net`,
   `suggest-maps.yandex.ru` for the search control's suggestions) is allowed in `script-src`,
@@ -79,16 +65,19 @@ Notes / rationale:
 
 ## Serving
 
-- **`getHtmlPagePreviewUrl`** validates the viewer's permission, resolves the current page
-  revision, and mints a **presigned GET with a 10–30 s expiry** — the permission check and URL
-  minting are in one function, so there is no time-of-check/time-of-use gap.
-- Theme and language travel as **signed query params**.
-- A presigned URL opened top-level within its TTL keeps the injected CSP but loses the iframe sandbox.
-- Object metadata on PutObject: `Content-Type: text/html; charset=utf-8`,
-  `Content-Disposition: inline`, `Cache-Control: no-store`.
-- Upload is **server-side JSON RPC-like API** (HTML as a plain string, never base64); there are **no
-  presigned PUTs**, because CSP injection and metadata must stay server-controlled. Per-method
-  body limit ≈ 10 MB, with early `Content-Length` rejection at the edge.
+Upload a complete UTF-8 document as the `content` string. After checking access, DataLens
+displays the report in one of two ways.
+
+- **Isolated renderer.** The UI fetches an authenticated preview and sends the HTML as a
+  `Blob` to the renderer. The renderer serves the content frame with CSP response headers.
+  New uploads in this mode are stored as binary attachments without an injected policy.
+  The renderer also handles earlier uploads. Only the current page in this mode can use
+  the experimental host API.
+- **Legacy preview.** The iframe loads a short-lived signed URL. The stored HTML includes a
+  policy injected at upload. Opening that URL at the top level loses the iframe sandbox.
+
+Read `theme` and `lang` from the report URL in either mode. Share the permanent DataLens
+page link and keep temporary preview URLs private.
 
 ## Parent-message protocol
 
@@ -97,7 +86,8 @@ linter). The host verifies `event.source === iframe.contentWindow` and dispatche
 `code`.
 
 **Export a file** — downloads are blocked in the sandbox, so hand the bytes to the host, which
-applies a MIME allowlist and a size cap, sanitizes the filename, and generates the download:
+applies a MIME allowlist and a 20 MB cap, sanitizes the filename, and asks the user to confirm
+the download. Send it from a click handler; see [authoring-constraints.md](authoring-constraints.md):
 
 ```js
 parent.postMessage({ code: 'EXPORT', data: { name, mime, data } }, '*');
@@ -111,3 +101,37 @@ parent.postMessage({ code: 'OPEN_URL', data: { url } }, '*');
 
 Use the framed-only delegated listener in
 [authoring-constraints.md](authoring-constraints.md), which leaves in-page anchors alone.
+
+**Call the host API** (experimental) — the only way a page gets live data. The page posts a
+request, the host checks the method and any requested dataset against the page's
+settings, paces the page's requests, runs the call through the
+DataLens UI gateway as the viewer, and answers on the `MessagePort` sent with the request:
+
+```js
+const { port1, port2 } = new MessageChannel();
+port1.onmessage = ({ data }) => { /* { result } or { error } */ };
+parent.postMessage({ code: 'API_REQUEST', data: { method, args } }, '*', [port2]);
+```
+
+The CSP is untouched: `connect-src` still blocks the page's own requests, and the host exposes
+`getDatasetData`, `getState` and `createState`. See [host-api.md](host-api.md).
+
+### What the host API changes in the threat model
+
+Without it a page holds only what its author put in the file. With it a page holds the
+**viewer's** data, and the author is not necessarily the viewer. The isolation above stops the
+page from reaching the host's cookies or calling arbitrary endpoints; it does not by itself stop
+a page from moving data it legitimately received to somewhere else. The channels to keep in mind:
+
+- `OPEN_URL` can include data in a URL. Trusted destinations open directly and other
+  destinations require confirmation.
+- `EXPORT` sends a file to the viewer for download after confirmation.
+- `createState` saves a selection that anyone with page access and its link can read.
+- The renderer shell restricts its frame to the renderer's content URL. Legacy frames
+  can navigate themselves. Never navigate a report or send viewer data in a URL.
+- Allowed resources such as CDN scripts and map requests can also transmit data.
+
+Send links, exports and saves directly from user actions. The host checks transient
+activation of the DataLens window. Interactions with the host UI count too, so activation
+cannot establish which button was clicked. Without the User Activation API the host
+ignores links and exports and rejects state saves with `USER_ACTIVATION_REQUIRED`.

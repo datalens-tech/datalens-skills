@@ -30,6 +30,14 @@ as the `content` string and exactly one location form the installation supports:
 | Legacy folder | `key`: full path including the page's leaf name | `"key": "Users/alice/reports/sales-report"` |
 | Workbook | `workbookId` and `name` (the leaf name) | `"workbookId": "<id>", "name": "sales-report"` |
 
+A page that reads data through the host API ([host-api.md](host-api.md)) also needs
+`allowedEntryIds`, the IDs of the datasets it reads; without it every data request is
+rejected. Saving a non-empty list requires access to Editor developer mode and view permission
+on every listed object. On `updateHtmlPage`, omit the field to keep the current list; every
+update must include `content`. Where the host API is off, passing the field fails with a
+validation error. `getHtmlPage` with `includeLinks: true` returns the allowed entries in `links`
+— report a mismatch to the user.
+
 Never combine `key` with `workbookId`/`name`. After a timeout or an uncertain result, look for the
 page at the destination before retrying, and verify what you find as below.
 
@@ -41,10 +49,10 @@ page at the destination before retrying, and verify what you find as below.
    the ID, `scope: "artifact"`, and `type: "html-page"`. For a folder, compare the full `key`; for
    a workbook, compare `workbookId` and the last non-empty segment of `key`. `name` is a creation
    argument, not a response field.
-3. Check the stored content: get `getHtmlPagePreviewUrl` for the published branch and fetch it at
-   once, since it expires in seconds. Expect the report's content and charset, not byte equality,
-   because the server injects CSP. This verifies storage, not the `/pages/` route or browser
-   rendering; report it as such, or say the content was not checked if the command is unavailable.
+3. Get `getHtmlPagePreviewUrl` for the published branch and fetch the URL before it expires.
+   Decode the body as UTF-8 and check for the expected report content. Renderer uploads can
+   arrive as binary attachments. Legacy uploads can include an injected policy. Report this
+   as a storage check only, or say if you could not check the content.
 4. Return the permanent link `<UI endpoint>/pages/<entryId>`: the UI endpoint, not the API one,
    and the entry ID, not `revId`, `publishedId`, or the bucket object ID. A `/navigate/` or
    `/navigation/` URL or the preview URL is not the report link.

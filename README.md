@@ -6,13 +6,14 @@ Agent Skills for **Yandex DataLens**, portable across
 [OpenCode](https://opencode.ai/docs/skills/). Each skill is a folder written to the open
 [Agent Skills standard](https://agentskills.io) — a `SKILL.md` plus optional scripts, references,
 and assets — so the same knowledge applies whether you drive DataLens from the UI, the
-HTTP API, or an MCP server.
+[DataLens CLI](https://github.com/datalens-tech/datalens-cli), the Python SDK, the HTTP API,
+or an MCP server.
 
 ## Skills
 
 | Skill | What it does |
 |-------|--------------|
-| [`datalens`](skills/datalens/SKILL.md) | Start here. What DataLens is, how its installations differ, the entity model, and which interface — SDK, MCP, API, UI — fits the task. Routes to the rest. |
+| [`datalens`](skills/datalens/SKILL.md) | Start here. What DataLens is, how its installations differ, the entity model, and which interface — CLI, SDK, MCP, API, UI — fits the task. Routes to the rest. |
 | [`datalens-platform`](skills/datalens-platform/SKILL.md) | DLP storage and processing: REST Catalog, transfers, Trino, Spark, Airflow, CloudEnv storage, and platform access. |
 | [`datalens-html-pages`](skills/datalens-html-pages/SKILL.md) | Author, sanitize, validate, and publish standalone HTML pages (AI-generated reports) that render in a sandboxed iframe under an injected CSP. |
 | [`datalens-onprem-install`](skills/datalens-onprem-install/SKILL.md) | Install and manage the commercial DataLens On-premises distribution using current docs: K3s setup, feature changes, Public API/MCP, LDAP/OIDC, diagnostics, backup, update, and removal. |

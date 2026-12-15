@@ -6,8 +6,8 @@ description: >-
   what it can do; which installation is in play — Yandex Cloud, on-premise, or the internal Yandex
   Team one — and how they differ in hosts, auth, and capabilities; what a collection, workbook,
   connection, dataset, chart, or dashboard is and how they relate; and whether to reach for the MCP
-  server, the Python SDK, the HTTP API, or the web UI. Use it to orient and to route to the skill
-  that does the work. NOT for doing the work once the approach is chosen — that is `datalens-sdk`
+  server, the DataLens CLI, the Python SDK, the HTTP API, or the web UI. Use it to orient and to
+  route to the skill that does the work. NOT for doing the work once the approach is chosen — that is `datalens-sdk`
   for Python and `datalens-html-pages` for standalone HTML reports — and not for interpreting what
   business metric values mean.
   For DLP storage and processing, load `datalens-platform`.
@@ -114,21 +114,27 @@ and standalone Trino/Spark/Airflow work outside DLP, do not require the platform
 
 ## Choosing an interface
 
-| Want to | Use | Skill |
+| Want to | Use | Skill or reference |
 |---|---|---|
+| Call an RPC action from the terminal or pipe its JSON result into a shell script | **DataLens CLI** (`datalens`) | [CLI quick start](https://github.com/datalens-tech/datalens-cli#quick-start) |
 | Manage entities from Python — create, update, inspect, export, clone | **Python SDK** (`datalens-sdk` on PyPI) | `datalens-sdk` |
 | Let an agent call the DataLens API directly through tools | **MCP server** ([`@datalens-tech/mcp`](https://github.com/datalens-tech/datalens-mcp)) | — see its README |
 | Anything else programmatic | the public HTTP API | — see below |
 | Explore, click around, look at a rendered chart | the web UI | — human work, not agent work |
 
-**SDK vs MCP.** The SDK is the default for anything scripted, repeatable, or committed to a
-repository — it is typed, it has a documented object model, and the work survives as code. The MCP
-server suits interactive one-offs inside an agent session: it fetches the API's OpenAPI spec at
+**CLI.** If you need a profile for your installation, run `datalens setup`. With the profile
+selected, `datalens rpc getWorkbook --help` shows the arguments its schema accepts. For example,
+in Bash or Zsh, `datalens rpc getWorkbook '{"workbookId":"your-workbook-id"}'` writes the
+workbook response to stdout as JSON.
+
+**SDK vs MCP.** The SDK is the default for reusable automation when the user has no language
+preference. It provides a typed object model. The MCP server suits interactive one-offs inside
+an agent session: it fetches the API's OpenAPI spec at
 startup and exposes a three-tool gateway (`list_commands` → `describe_commands` →
 `invoke_command`) instead of hundreds of tools. Do not mix them for one task.
 
-**The HTTP API, when neither fits.** The SDK and the MCP server are both built on it, so reach for
-it directly only where they fall short. It is an HTTP API in an RPC style rather than a REST one:
+**The HTTP API.** The CLI, SDK, and MCP server all use it. Call it directly when those tools
+do not cover the task. It is an HTTP API in an RPC style rather than a REST one:
 you call named commands with JSON payloads, not resources. It is also self-describing — fetch the
 OpenAPI spec from `/json/` on the installation's API host (*Installations* above;
 `https://api.datalens.tech/json/` on the cloud) and work from the spec rather than guessing command

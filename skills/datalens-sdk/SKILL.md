@@ -167,5 +167,5 @@ directory may be read-only or root-owned.
 |------|------------------|
 | Anything driving DataLens entities from Python | here — load the package instructions above |
 | Standalone HTML pages and reports rendered by DataLens | `datalens-html-pages` |
-| Publishing or managing an HTML page through the Python SDK | here, through the operations the package instructions document; if there are none, report that and offer an SDK upgrade or MCP/HTTP. Load `datalens-html-pages` for the publication procedure and the final link |
+| Publishing or managing an HTML page through the Python SDK | here, through the operations the package instructions document. If there are none, report that and offer an SDK upgrade, the DataLens CLI, MCP, or HTTP. Load `datalens-html-pages` for the publication procedure and the final link |
 | The DataLens web UI, screenshots, embedding, metric interpretation | neither — say it is out of scope and stop |

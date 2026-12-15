@@ -9,14 +9,17 @@ and offer another; never switch silently.
 
 - **Python SDK:** load `datalens-sdk` and use the HTML-page operation documented by the
   instructions bundled with the installed version, under the SDK's own names and result types. If
-  there is none, report the limitation and offer an SDK upgrade, MCP, or HTTP. Do not guess a
-  method from `createHtmlPage` or call SDK internals.
+  there is none, report the limitation and offer an SDK upgrade, the CLI, MCP, or HTTP. Do not
+  guess a method from `createHtmlPage` or call SDK internals.
 - **MCP:** discover and describe the commands below on the configured server before invoking
   them, and follow the returned schemas.
+- **DataLens CLI:** use `datalens rpc createHtmlPage --help` to inspect the arguments for the
+  selected profile. After checking the destination below, put the location fields and `content`
+  in a JSON request file and run `datalens rpc createHtmlPage '@request.json'`.
 - **HTTP API:** JSON POST to `/rpc/<command>` on the API endpoint; take schemas and required
   headers from its `/json/` spec.
 
-The command and field names below are the HTTP/MCP wire API, not an SDK interface.
+The CLI, MCP, and HTTP API use the RPC command and field names below.
 
 ## Place and create the page
 

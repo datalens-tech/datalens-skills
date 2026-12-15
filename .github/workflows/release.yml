@@ -1,0 +1,55 @@
+name: Release skills
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: release-skills
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.repository == 'datalens-tech/datalens-skills' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '20'
+
+      - name: Validate skills
+        run: node scripts/validate_skills.mjs
+
+      - name: Build the monthly release archive
+        id: pack
+        shell: bash
+        run: |
+          month=$(date -u +%Y.%m)
+          next=$(git tag --list "v$month.*" | awk -F. '
+            NF == 3 && $3 ~ /^[1-9][0-9]*$/ && $3 + 0 > max { max = $3 + 0 }
+            END { print max + 1 }
+          ')
+          version="$month.$next"
+          name="datalens-skills-$version"
+          git archive --format=tar.gz --prefix="$name/" --output="$name.tar.gz" "$GITHUB_SHA" LICENSE skills
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.pack.outputs.version }}
+        run: |
+          main_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          if [ "$main_sha" != "$GITHUB_SHA" ]; then
+            echo "main has advanced. Start a new release run." >&2
+            exit 1
+          fi
+          gh release create "v$VERSION" "datalens-skills-$VERSION.tar.gz" \
+            --target "$GITHUB_SHA" --title "v$VERSION" --generate-notes --fail-on-no-commits

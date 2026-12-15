@@ -38,7 +38,8 @@ jobs:
           ')
           version="$month.$next"
           name="datalens-skills-$version"
-          git archive --format=tar.gz --prefix="$name/" --output="$name.tar.gz" "$GITHUB_SHA" LICENSE skills
+          git archive --format=tar.gz --prefix="$name/" --output="$name.tar.gz" \
+            "$GITHUB_SHA" LICENSE README.md INSTALL.md skills
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Publish GitHub release

@@ -20,6 +20,51 @@ DataLens Platform (DLP) is an extension of DataLens for data storage and process
 - Integration methods: https://yandex.cloud/ru/docs/datalens/concepts/ai-agents
 - Documentation: https://yandex.cloud/ru/docs/datalens/datalens-platform/
 
+## Native Airflow and REST Catalog APIs
+
+The DataLens API documentation includes separate references for native service
+APIs: [Airflow 3.1](https://api.datalens.tech/airflow/3.1/) and
+[Iceberg REST Catalog](https://api.datalens.tech/restcatalog/).
+Append `json/` to these documentation URLs to read their OpenAPI specifications.
+
+Resolve service URLs through the DataLens API in the selected environment and
+organization. Authenticate native requests with a Yandex Cloud IAM token in
+`Authorization: Bearer <IAM_TOKEN>`. Use the returned service URLs as request
+destinations; the documentation URLs describe the API.
+
+### Airflow
+
+Call `/rpc/getAirflowCluster` with the cluster's DataLens entry ID. Use the returned
+`webserverUrl` as the base URL and check `config.airflowVersion` against the API
+reference. For Airflow 3.1, list DAGs with:
+
+```http
+GET <webserverUrl>/api/v2/dags?limit=100&offset=0
+Authorization: Bearer <IAM_TOKEN>
+Accept: application/json
+```
+
+Read `dags` and `total_entries`; increase `offset` to retrieve subsequent pages.
+
+### REST Catalog
+
+Use the native REST Catalog API when a task requires direct catalog access,
+for example, to export data using external tools.
+
+Call `/rpc/listCatalogs` and use the selected catalog's returned `url` as
+`<catalogUrl>`. Read `<catalogUrl>/v1/config` to resolve `<prefix>` from
+`overrides.prefix`, falling back to `defaults.prefix`. Preserve the base path
+already present in `catalogUrl`. List top-level namespaces with:
+
+```http
+GET <catalogUrl>/v1/<prefix>/namespaces
+Authorization: Bearer <IAM_TOKEN>
+Accept: application/json
+```
+
+If no prefix is configured, omit that path segment and its extra slash. Follow
+`next-page-token` using `pageToken` when the service paginates the result.
+
 ## SQL connections and execution
 
 Before inspecting data or running a saved analysis, verify that
@@ -35,6 +80,22 @@ timestamp such as `create_dt` or a monotonically increasing `id` for append-only
 For a first load of the full history, leave `initialState` empty (unset).
 Inspect the source to choose an explicit initial value only when a bounded
 starting point is required.
+
+- **Asynchronous DLP SQL methods support Trino only.** They cannot be used with
+  connections to other databases.
+- **Synchronous DLP SQL methods have an 80-second execution time limit** for both
+  Trino and other databases. Use these methods for small queries.
+
+For asynchronous SQL, use `/rpc/runAsyncSqlQuery` for saved queries or
+`/rpc/runAsyncRawSqlQuery` for raw SQL. Monitor execution with
+`/rpc/getAsyncSqlQueryStatus`, read results with `/rpc/getAsyncSqlQueryResult`,
+and request cancellation with `/rpc/cancelAsyncSqlQuery` when needed.
+
+When automating asynchronous SQL, handle isolated failures with bounded retries
+and backoff. Preserve the execution ID and check the remote status before
+resubmitting after an uncertain response; retry failed SQL only when it is safe
+to repeat. Do not impose arbitrary agent-selected execution time limits: honor
+user-specified deadlines and documented service limits.
 
 Run SQL through the [DataLens API](https://api.datalens.tech/) on connections
 that support the DataLens SQL editor, or directly on a DLP Trino cluster:
@@ -85,8 +146,9 @@ at its concurrency limit and no run was created. If the start call fails with
 yet the SQL may still run. Before resubmitting an `INSERT` or other non-idempotent
 statement, check the target table for its effects.
 
-1. Poll `/rpc/getAsyncSqlQueryStatus` with a bounded deadline. `pending` and
-   `running` are unfinished and must not release dependent tasks. Treat only
+1. Poll `/rpc/getAsyncSqlQueryStatus` with a user-specified or service-imposed
+   deadline. `pending` and `running` are unfinished and must not release dependent
+   tasks. Treat only
    `success` as complete; fail the task on `error`, `partial_success` or
    `cancelled`.
 2. Read results only for statements below `readyStatementCount`; later
@@ -120,12 +182,14 @@ statement, check the target table for its effects.
   Copy a connection owned by another workbook into the query's workbook.
   A shared connection stored in a collection can instead be linked there with
   the required linking permissions.
+- Asynchronous SQL queries executed through the public DataLens API have a
+  one-hour execution limit. Direct execution through Trino's native API is not
+  subject to this public API limit.
 
 ## SQL Rule
 
 Avoid unintended Cartesian products. When using `CROSS JOIN`, confirm that the
-Cartesian product is intended and that the expected row count is appropriate;
-a single-row aggregate is a valid case.
+Cartesian product is intended and that the expected row count is appropriate.
 
 Always use `TRUNCATE TABLE` when the user requests a complete cleanup of a table's
 rows. Preserve the table definition. Do not substitute an unconditional `DELETE FROM`
@@ -241,12 +305,14 @@ the installed package: `references/setup.md`, `references/sql-queries.md`,
 `references/cloud-environment-storage.md`. Use those version-matched references
 for executable recipes; this skill defines the orchestration requirements.
 
-When setting up Airflow, a recommended deployment option is to bundle the DataLens
-SDK with the DAGs in the S3 location or Git repository that Airflow reads. Ensure
-the SDK and its dependencies are importable by the DAG parser and workers;
-uploading an uninstalled archive alone is insufficient. For managed dependency
-installation, use the cluster's
+When setting up Airflow, one recommended deployment option is to bundle
+`datalens-sdk` with the DAGs in the S3 location or Git repository that Airflow reads.
+If the SDK is bundled, update that copy when DAGs require newer methods. For
+managed dependency installation, use the cluster's
 [Pip packages setting](https://yandex.cloud/en/docs/datalens/datalens-platform/quickstart).
+For either option, verify that the required SDK methods and dependencies are
+importable by the DAG parser and workers; uploading an uninstalled archive alone
+is insufficient.
 
 ### Saved SQL queries (Trino)
 

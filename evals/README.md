@@ -65,6 +65,14 @@ python evals/datalens-platform/grade_routing.py --validate-cases
 python -m unittest discover -s evals/datalens-platform -p 'test_*.py'
 ```
 
+`native-api-behavior.json` contains two offline behavior scenarios for native
+Airflow and Iceberg REST Catalog requests. They cover service URL discovery, IAM
+authentication, API version checks, catalog prefixes, and pagination. Give the
+evaluator the full `datalens-platform` skill and one prompt without its
+`expected_output` or `assertions`, then assess each assertion using human or model
+judgement. The scenarios use synthetic fixtures; do not make live API calls or
+modify platform resources.
+
 ## `datalens-yc-rls-resolve/`
 
 ### `triggering.json` — *should the skill fire?*

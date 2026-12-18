@@ -86,6 +86,17 @@ starting point is required.
 - **Synchronous DLP SQL methods have an 80-second execution time limit** for both
   Trino and other databases. Use these methods for small queries.
 
+For asynchronous SQL, use `/rpc/runAsyncSqlQuery` for saved queries or
+`/rpc/runAsyncRawSqlQuery` for raw SQL. Monitor execution with
+`/rpc/getAsyncSqlQueryStatus`, read results with `/rpc/getAsyncSqlQueryResult`,
+and request cancellation with `/rpc/cancelAsyncSqlQuery` when needed.
+
+When automating asynchronous SQL, handle isolated failures with bounded retries
+and backoff. Preserve the execution ID and check the remote status before
+resubmitting after an uncertain response; retry failed SQL only when it is safe
+to repeat. Do not impose arbitrary agent-selected execution time limits: honor
+user-specified deadlines and documented service limits.
+
 Use `/rpc/runRawSqlQuery` for one-off diagnostics.
 
 There are two SQL execution paths for DLP Trino:
@@ -121,6 +132,9 @@ that implements this protocol when suitable.
   A shared connection stored in a collection can instead be linked there with
   the required linking permissions.
 - `/rpc/runRawSqlQuery` can return raw SQL query results synchronously.
+- Asynchronous SQL queries executed through the public DataLens API have a
+  one-hour execution limit. Direct execution through Trino's native API is not
+  subject to this public API limit.
 
 ## SQL Rule
 
@@ -241,12 +255,14 @@ the installed package: `references/setup.md`, `references/sql-queries.md`,
 `references/cloud-environment-storage.md`. Use those version-matched references
 for executable recipes; this skill defines the orchestration requirements.
 
-When setting up Airflow, a recommended deployment option is to bundle the DataLens
-SDK with the DAGs in the S3 location or Git repository that Airflow reads. Ensure
-the SDK and its dependencies are importable by the DAG parser and workers;
-uploading an uninstalled archive alone is insufficient. For managed dependency
-installation, use the cluster's
+When setting up Airflow, one recommended deployment option is to bundle
+`datalens-sdk` with the DAGs in the S3 location or Git repository that Airflow reads.
+If the SDK is bundled, update that copy when DAGs require newer methods. For
+managed dependency installation, use the cluster's
 [Pip packages setting](https://yandex.cloud/en/docs/datalens/datalens-platform/quickstart).
+For either option, verify that the required SDK methods and dependencies are
+importable by the DAG parser and workers; uploading an uninstalled archive alone
+is insufficient.
 
 ### Saved SQL queries (Trino)
 
@@ -287,10 +303,6 @@ before retrying a request whose outcome is unknown.
    before retrying; a fresh submission may duplicate an already running workload.
 
 ### Airflow task boundaries and storage
-
-Maintain the DataLens Platform (DLP) SDK code required by the DAGs in their S3 location
-or Git repository. Update it when DAGs require new DLP SDK methods and verify that
-those methods and their dependencies are importable by the DAG parser and workers.
 
 Keep SDK clients and bound models inside the executing task. Return only small,
 serializable ID/status values through XCom, or use `do_xcom_push=False` when no

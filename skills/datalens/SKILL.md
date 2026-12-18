@@ -106,7 +106,7 @@ that reports it. Do not hand-roll detection.
 
 For storage and data-processing work in DataLens Platform (DLP), identified by the
 request or established context, also load `datalens-platform`. This covers REST
-Catalog, data transfers, saved SQL queries, Spark, Airflow, and CloudEnv.
+Catalog, data transfers, SQL queries, Spark, Airflow, and CloudEnv.
 
 Choose the execution interface below; for Python work, also load
 `datalens-sdk`. BI-only work with connections, datasets, charts, and dashboards,

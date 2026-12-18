@@ -205,5 +205,11 @@
     "query": "Write a Python script using the DataLens SDK to obtain a download URL for jobs/etl.py in the selected DataLens Platform CloudEnv.",
     "should_trigger": true,
     "should_load_sdk": true
+  },
+  {
+    "id": "trino-async-raw-query",
+    "scope": "trino",
+    "query": "How do I run a long Trino query in DLP through the DataLens API without saving the SQL as a query object?",
+    "should_trigger": true
   }
 ]

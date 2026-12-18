@@ -53,7 +53,9 @@ Every skill under `skills/` is included and namespaced by the plugin, e.g.
 
 ## Manual — copy the folder
 
-A skill is just a folder; drop the one(s) you want straight into the directory your tool scans:
+For a specific version, download `datalens-skills-YYYY.MM.N.tar.gz` from
+[GitHub Releases](https://github.com/datalens-tech/datalens-skills/releases). Extract it and
+copy the folders you need from `skills/` into the appropriate directory below.
 
 | Tool | Single project | Personal (all projects) |
 |------|----------------|-------------------------|
@@ -61,18 +63,22 @@ A skill is just a folder; drop the one(s) you want straight into the directory y
 | Codex | `.agents/skills/` | `~/.agents/skills/` |
 | OpenCode | `.opencode/skills/` | `~/.config/opencode/skills/` |
 
+The examples use `~/.agents/skills/` for Codex and OpenCode. For Claude Code, use `~/.claude/skills/`.
+
+From the extracted release directory, install the SDK skill and its companion skill.
+
 ```bash
-git clone https://github.com/datalens-tech/datalens-skills
-cp -R datalens-skills/skills/datalens ~/.claude/skills/
-cp -R datalens-skills/skills/datalens-platform ~/.claude/skills/
-cp -R datalens-skills/skills/datalens-html-pages ~/.claude/skills/
-cp -R datalens-skills/skills/datalens-onprem-install ~/.claude/skills/
-cp -R datalens-skills/skills/datalens-sdk ~/.claude/skills/
-cp -R datalens-skills/skills/datalens-yc-rls-resolve ~/.claude/skills/
+mkdir -p ~/.agents/skills/
+cp -R skills/datalens skills/datalens-sdk ~/.agents/skills/
 ```
 
-Copy only the skill or skills you need; `~/.claude/skills/` can be replaced with any other supported
-directory from the table above.
+To install all skills from `main`, clone the repository. To install one skill, replace `*` with its name.
+
+```bash
+git clone https://github.com/datalens-tech/datalens-skills
+mkdir -p ~/.agents/skills/
+cp -R datalens-skills/skills/* ~/.agents/skills/
+```
 
 Two things make this simpler than the table suggests:
 
